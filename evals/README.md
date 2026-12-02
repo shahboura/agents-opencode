@@ -10,9 +10,7 @@ Deterministic, static contract checks for agent and command definitions.
 
 ## Scope (v1)
 
-- Planner read-only contract checks.
-- Orchestrator plan-first and loop protocol markers.
-- Review verification-gate markers.
+- Review agent read-only contract and lens markers.
 - Command routing/frontmatter/argument token checks.
 - Permission skill/task invariant checks.
 

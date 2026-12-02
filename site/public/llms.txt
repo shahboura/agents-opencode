@@ -1,28 +1,22 @@
 # OpenCode Agents
 
-> Lean agent pack for OpenCode: 7 specialist agents, 28 on-demand skills, 16 slash
-> commands. Plan, implement, review, and document without leaving the terminal.
-> MIT licensed. OpenCode v1 and v2 supported; on 2.2.5 the secret-read guard and the
-> context hook were observed, including the context block surviving compaction.
+> Review and gate kit for OpenCode: 4 specialist agents, 10 on-demand skills, 7 slash
+> commands, and a CI workflow template. It specifies, enforces, and reviews AI-written
+> changes; code is written by OpenCode's own agents. MIT licensed. OpenCode v1 and v2
+> supported.
 
 ## Install
 
-Global (shared by every project):
-
-```
-npx agents-opencode --global
-```
-
-Project scope (preferred for agentic installation):
+Project scope (preferred):
 
 ```
 npx agents-opencode --project .
 ```
 
-Keep only selected language skills:
+Global (shared by every project):
 
 ```
-npx agents-opencode --global --languages python,typescript
+npx agents-opencode --global
 ```
 
 Update:
@@ -36,36 +30,37 @@ npx agents-opencode --update --all
 
 - Getting started: https://agnts.elkodr.com/getting-started/
 - Agentic installation (hand the install to an agent): https://agnts.elkodr.com/agentic-installation/
+- Review gate: https://agnts.elkodr.com/review-gate/
 - Agents: https://agnts.elkodr.com/agents/
 - Skills matrix: https://agnts.elkodr.com/skills-matrix/
 - Commands: https://agnts.elkodr.com/commands/
-- Review gate: https://agnts.elkodr.com/review-gate/
 - Compatibility: https://agnts.elkodr.com/compatibility/
 - OpenCode v1/v2 support: https://agnts.elkodr.com/opencode-v1-v2-support/
 - Troubleshooting: https://agnts.elkodr.com/troubleshooting/
 
 ## Facts
 
-- 7 agents: orchestrator, codebase, review, docs, planner, researcher, brutal-critic.
-- 28 skills, loaded on demand — no context cost until a skill is invoked.
-- 16 slash commands.
-- Skills are host-compatible: pack agents allow host skills by default.
-- `--languages` prunes unused language skills; non-language skills always remain.
+- 4 agents: review, researcher, brutal-critic (read-only subagents) and gatekeeper (the CI
+  runner: no shell, no web, writes only .gate/outcome.txt).
+- 10 skills, loaded on demand: no context cost until a skill is invoked.
+- 7 slash commands, including /review-gate.
+- The review agent judges a frozen diff through one lens at a time (requirements, code,
+  security, architecture, ux-responsive, ponytail), then a judge pass merges the reports.
+- Enforcement is the CI template (templates/ci/review-gate.yml) plus branch protection.
 
-## First prompt
+## First run
 
 ```txt
 opencode
-/init
-@orchestrator Build a user authentication API with JWT tokens
+/review-gate
 ```
 
 ## Verification
 
 ```
-ls .opencode/agents | wc -l      # 10
-ls .opencode/skills | wc -l      # 28
-ls .opencode/commands | wc -l    # 18
+ls .opencode/agents | wc -l                      # 4
+ls .opencode/skills | wc -l                      # 10
+ls .opencode/commands/*.md | grep -v README | wc -l   # 7
 ```
 
 ## License

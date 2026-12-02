@@ -62,7 +62,7 @@ Type `/command-name` in the TUI to run.
 
 Skills live in `.opencode/skills/` and can be loaded on demand:
 
-- Example skills: `ux-responsive`, `project-bootstrap`, `decision-grounding`, `writing-for-agents`
+- Example skills: `alignment`, `decision-grounding`, `writing-for-agents`
 - For the canonical current list, use the [Skills Matrix](/skills-matrix/)
 
 Recommended policy:
@@ -88,63 +88,21 @@ When evaluating potential additions, use this gate:
 3. Named maintenance owner
 4. Clean licensing/provenance (or clean-room rewrite)
 
-### Optional: UI UX Pro Max Delegation
-
-`ux-responsive` optionally delegates to the third-party **UI UX Pro Max** skill when a
-project has it installed, preferring it for style, palette, typography, chart, icon, and
-stack-specific guidance. It is **not bundled** with this pack — install the pinned
-version into the project when you want it (requires Python 3.x):
-
-```bash
-npx ui-ux-pro-max-cli@2.15.0 init --ai opencode
-```
-
-When UI UX Pro Max is absent, the rules in `ux-responsive` are the fallback.
-
 ## Coding Standards
 
-Reference standards for each language. Agents load relevant skills on demand through
-the `skill` tool when work matches a language/domain. Skills are not preloaded eagerly.
-
-| Language | Highlights |
-|---------|------------|
-| .NET (C#) | Clean Architecture, async/await, nullable types |
-| Python | Type hints, context managers, pytest |
-| TypeScript | Strict mode, null safety |
-| Flutter | Riverpod, freezed models, widget testing |
-| Go | Modules, context, testing |
-| Java | Spring Boot DI, validation, records |
-| Node.js | Security middleware, validation, structured logs |
-| React | Accessibility, performance, hooks |
-| UX Responsive | Breakpoints, reflow, touch/pointer and keyboard accessibility |
-| Ruby | MVC, ActiveRecord, RSpec |
-| Rust | Ownership, Result/Option, clippy |
-| SQL | Safe migrations, constraints, indexes |
-| Blogger | Content style, SEO, research validation |
-| Brutal Critic | Framework-based scoring, review process |
-
-For detailed standards, open the corresponding skill at `.opencode/skills/<name>/SKILL.md`
-(for example `.opencode/skills/python/SKILL.md`, `.opencode/skills/ux-responsive/SKILL.md`).
+Language and framework standards are not skills: put them in linters, type-checker
+settings, and CI, where a script enforces them.
 
 CI/CD hygiene is not a skill: it ships as the always-installed instruction
 `.opencode/instructions/ci-cd-hygiene.instructions.md`.
 
-### Execution Loop
-
-Use the **Safe Execution Loop Protocol** defined in `.opencode/agents/orchestrator.md` (and the
-`/execution-loop` command) for bounded iterative execution with completion criteria, cycle limits,
-escalation rules, and verification gates.
-
-For multi-phase coordination patterns, checkpoints, fallback routing, and agent delegation
-guidance, see `.opencode/instructions/orchestrator-reference.instructions.md`.
-
 ### Nested Delegation
 
-Some agents can delegate further (for example `codebase` → `@review`/`@docs` or
-`planner` → `@explore`). This requires a subagent depth of at least `2`: use
+`/review-gate` runs on `build` and dispatches `@review`, which may in turn call
+`@explore` or `@researcher`. That second hop needs a subagent depth of at least `2`: use
 `experimental.subagent_depth` on v2 (top-level `subagent_depth` is ignored there) and
-`subagent_depth` on v1. The installer does not set this for you. The orchestrator's own
-coordination patterns work at the default depth because it calls each specialist directly.
+`subagent_depth` on v1. The installer does not set this for you. At the default depth the
+lenses still run; they just cannot delegate a search.
 
 ### Recommended Project Config
 
@@ -192,7 +150,7 @@ alias for `subagent`. See **[OpenCode v1/v2 Support](/opencode-v1-v2-support/)**
 ls .opencode/skills | wc -l
 ```
 
-Prints 28 — the default skill set before any pruning.
+Prints 10, the full skill set.
 
 ## Next Steps
 

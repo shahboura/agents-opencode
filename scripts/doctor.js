@@ -57,6 +57,16 @@ const checks = [
     args: ['scripts/validate-changelog-labels.js'],
   },
   {
+    name: 'Validate no references to removed components',
+    command: process.execPath,
+    args: ['scripts/validate-removed-refs.js'],
+  },
+  {
+    name: 'Run removed-refs validator tests',
+    command: process.execPath,
+    args: ['scripts/validate-removed-refs.test.js'],
+  },
+  {
     name: 'Validate session state',
     command: process.execPath,
     args: ['scripts/validate-session-state.js'],

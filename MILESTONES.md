@@ -19,6 +19,17 @@ Rules:
 - 3-5 bullets per entry; skip trivial edits.
 - Keep the file under 100 KB by pruning the oldest entries.
 
+### 2026-12-03 00:30 - Trimmed to a review and gate kit
+
+**Agent:** claude-code
+**Summary:** Removed the agent-framework layer and added the gate pieces: `/review-gate`, a filtered review patch, a lens metrics log, and a CI template.
+- Removed agents orchestrator, codebase, planner, docs; 10 commands; 18 skills (all language skills plus security-audit, ux-responsive, refactoring, adr, api-documentation, project-bootstrap, codebase-discovery, sql-migrations). UX and code-smell references moved to `.opencode/instructions/review/`.
+- `@review` rewritten: per-lens flag / do-not-flag table, a `Script?` column, a judge mode with approve / approve-with-comments / changes-requested. `gate:freeze` writes `.gate/review.patch` (no deletions or lockfiles) and `deleted.txt`; `gate:lens` appends to `.gate/metrics.jsonl`.
+- `templates/ci/review-gate.yml`: deterministic jobs first, then the OpenCode action (`use_github_token`, `agent: build`) runs the lenses and fails only on critical findings.
+- Dead code trimmed: the language filter and its tests, the planner and orchestrator eval rules and fixtures, shell-matcher tests with no shell agent left, `legal_reviews` state. Fail-closed backup coverage moved to `pruneRemovedSkills`.
+- Gate: cycle 1 (full patch, 4 lenses) 426k tokens, 18 findings, 13 script-catchable; cycle 2 (delta, a quarter of the lines) 356k, 5 open. Fixes added the `gatekeeper` CI agent, a scoped mode for `@review`, retired agent/command pruning on upgrade, and `validate-removed-refs` in doctor. The last four small fixes (opencode.jsonc restore, no web for review, fallback docs, agent card) were applied without a third cycle, by user decision.
+- Lesson: requirements-lens findings were all stale references both rounds, now a script; delta reviews need fewer lenses, not just a smaller patch.
+
 ### 2026-12-02 18:00 - Content tools reworked; em-advisor and legal-advisor removed
 
 **Agent:** claude-code

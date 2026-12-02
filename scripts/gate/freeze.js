@@ -5,8 +5,13 @@
  * Freeze the current staged diff for the Review Gate.
  *
  * Writes .gate/diff.patch (exact staged changes) and .gate/manifest.json
- * (base/head SHA + staged-tree hash). Lenses are handed the .gate/diff.patch
- * path; they cannot run git, so the snapshot must be complete on disk.
+ * (base/head SHA + staged-tree hash). Lenses cannot run git, so the snapshot
+ * must be complete on disk.
+ *
+ * Lenses read .gate/review.patch instead: the same staged diff without deleted
+ * files and lockfiles, which carry no reviewable logic and dominated earlier
+ * review cost. Deleted paths are listed in .gate/deleted.txt so a lens can
+ * still check for dangling references. diff.patch stays the exact record.
  */
 
 const { execFileSync } = require('child_process');
@@ -40,6 +45,25 @@ function hasStagedChanges(cwd) {
     }
     throw err;
   }
+}
+
+// Lockfiles at any depth: machine-written, and covered by the dependency audit.
+const REVIEW_EXCLUDES = [
+  ':(exclude,glob)**/package-lock.json',
+  ':(exclude,glob)**/yarn.lock',
+  ':(exclude,glob)**/pnpm-lock.yaml',
+];
+
+function reviewDiff(cwd) {
+  return git(
+    ['diff', '--cached', '--no-color', '--ignore-submodules=none', '--diff-filter=d', '--', '.', ...REVIEW_EXCLUDES],
+    cwd
+  );
+}
+
+function deletedPaths(cwd) {
+  const out = git(['diff', '--cached', '--name-only', '--diff-filter=D', '-z'], cwd);
+  return out.split('\0').filter(Boolean);
 }
 
 function resolveBase(cwd, head) {
@@ -150,10 +174,29 @@ function main() {
     process.exit(1);
   }
 
+  let review;
+  let deleted;
+  try {
+    review = reviewDiff(repoRoot);
+    deleted = deletedPaths(repoRoot);
+  } catch (err) {
+    console.error(`❌ gate:freeze could not build the review patch: ${err.message}`);
+    process.exit(1);
+  }
+
   const gate = lib.gateDir(repoRoot);
   fs.mkdirSync(gate, { recursive: true });
 
   fs.writeFileSync(lib.diffPath(repoRoot), diff ? `${diff}\n` : '');
+  // A lockfile-only or deletion-only change filters to nothing; lenses would
+  // then return INSUFFICIENT_DIFF, so they get the exact diff instead.
+  const reviewFallback = !review && Boolean(diff);
+  if (reviewFallback) {
+    review = diff;
+    console.warn('⚠️  review.patch would be empty (only lockfiles or deletions); using the full diff.');
+  }
+  fs.writeFileSync(path.join(gate, 'review.patch'), review ? `${review}\n` : '');
+  fs.writeFileSync(path.join(gate, 'deleted.txt'), deleted.length ? `${deleted.join('\n')}\n` : '');
   fs.writeFileSync(
     lib.manifestPath(repoRoot),
     `${JSON.stringify({ schemaVersion: 1, base, head, stagedHash, planHash, createdAt: new Date().toISOString() }, null, 2)}\n`
@@ -161,7 +204,9 @@ function main() {
 
   const lines = diff ? diff.split('\n').length : 0;
   console.log('❄️  Gate snapshot frozen');
+  const reviewLines = review ? review.split('\n').length : 0;
   console.log(`   Diff:      ${lib.diffPath(repoRoot)} (${lines} line(s))`);
+  console.log(`   Review:    ${path.join(gate, 'review.patch')} (${reviewLines} line(s); ${deleted.length} deleted in deleted.txt)`);
   console.log(`   Manifest:  ${lib.manifestPath(repoRoot)}`);
   console.log(`   Base:      ${base || '(none)'}`);
   console.log(`   Head:      ${head || '(none)'}`);
@@ -169,6 +214,8 @@ function main() {
   console.log(`   Plan:      ${planHash ? planHash.slice(0, 12) : '(none)'}`);
   console.log('   Next: review the diff, then record `npm run gate:pass -- --verdict PASS` after a PASS');
 }
+
+module.exports = { REVIEW_EXCLUDES };
 
 if (require.main === module) {
   try {

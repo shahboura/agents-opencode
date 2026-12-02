@@ -273,27 +273,6 @@ function testReadDenyBeforeAllowFails(tmpRoot) {
   );
 }
 
-// The pack shell allowlist order is load-bearing under last-match-wins:
-// wildcard first, then allows, then ask guards, then denies (denies win).
-function testPackShellAllowlistOrdering() {
-  for (const name of ['codebase', 'orchestrator']) {
-    const file = path.join(repoRoot, '.opencode', 'agents', `${name}.md`);
-    const frontmatter = frontmatterOf(fs.readFileSync(file, 'utf8'));
-    const permission = analyzePermission(frontmatter);
-    const bash = permissionChildBlock(permission.block, 'bash');
-    const entries = [...parseMapEntries(bash.block).entries()];
-
-    assert(entries.length > 0 && entries[0][0] === '*', `${name}: bash wildcard must be the first entry`);
-    const lastAllow = entries.map(([, effect]) => effect === 'allow').lastIndexOf(true);
-    const firstGuard = entries.findIndex(([key, effect]) => effect === 'ask' && key !== '*');
-    const firstDeny = entries.findIndex(([, effect]) => effect === 'deny');
-
-    assert(lastAllow !== -1 && firstGuard !== -1 && firstDeny !== -1, `${name}: expected allow, ask guard, and deny entries`);
-    assert(lastAllow < firstGuard, `${name}: ask guards must come after the allows`);
-    assert(firstGuard < firstDeny, `${name}: denies must come after the guards (last match wins)`);
-  }
-}
-
 function main() {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-opencode-validate-agents-'));
 
@@ -312,7 +291,6 @@ function main() {
     testScopedReadGrantPasses(tmpRoot);
     testDuplicateReadBlockFails(tmpRoot);
     testReadDenyBeforeAllowFails(tmpRoot);
-    testPackShellAllowlistOrdering();
     console.log('✅ Agent validator tests passed');
   } catch (err) {
     console.error('❌ Agent validator tests failed');

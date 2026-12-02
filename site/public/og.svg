@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <title>OpenCode Agents: 7 specialist agents and 28 on-demand skills</title>
+  <title>OpenCode Agents: 4 specialist agents and 10 on-demand skills</title>
   <rect width="1200" height="630" fill="#fbfbfd"/>
   <rect x="0" y="0" width="1200" height="8" fill="#D7263D"/>
   <svg x="96" y="88" width="112" height="112" viewBox="0 0 256 256">
@@ -14,11 +14,11 @@
   </g></g>
 </svg>
   <text x="240" y="142" font-family="FreeSans, DejaVu Sans, sans-serif" font-size="20" font-weight="bold" fill="#D7263D" letter-spacing="3">OPENCODE AGENTS</text>
-  <text x="240" y="190" font-family="FreeSans, DejaVu Sans, sans-serif" font-size="26" fill="#6e6e73">agents pack for OpenCode</text>
+  <text x="240" y="190" font-family="FreeSans, DejaVu Sans, sans-serif" font-size="26" fill="#6e6e73">review and gate kit for OpenCode</text>
   <text x="96" y="312" font-family="FreeSans, DejaVu Sans, sans-serif" font-size="78" font-weight="bold" fill="#1d1d1f">OpenCode Agents</text>
-  <text x="96" y="378" font-family="FreeSans, DejaVu Sans, sans-serif" font-size="30" fill="#55555a">7 specialist agents &#183; 28 on-demand skills &#183; one install</text>
+  <text x="96" y="378" font-family="FreeSans, DejaVu Sans, sans-serif" font-size="30" fill="#55555a">4 specialist agents &#183; 10 on-demand skills &#183; one install</text>
   <line x1="96" y1="452" x2="1104" y2="452" stroke="#e5e5ea" stroke-width="2"/>
-  <text x="96" y="520" font-family="FreeSans, DejaVu Sans, sans-serif" font-size="28" fill="#D7263D">plan &#183; implement &#183; review &#183; document</text>
+  <text x="96" y="520" font-family="FreeSans, DejaVu Sans, sans-serif" font-size="28" fill="#D7263D">specify &#183; review &#183; enforce</text>
   <text x="1104" y="520" font-family="FreeSans, DejaVu Sans, sans-serif" font-size="24" fill="#86868b" text-anchor="end">agnts.elkodr.com</text>
-  <text x="96" y="566" font-family="DejaVu Sans Mono, monospace" font-size="22" fill="#86868b">npx agents-opencode --global</text>
+  <text x="96" y="566" font-family="DejaVu Sans Mono, monospace" font-size="22" fill="#86868b">npx agents-opencode --project .</text>
 </svg>

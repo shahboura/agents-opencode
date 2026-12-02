@@ -90,8 +90,7 @@ once the parent lands.
 
 ### Output: the decision list
 
-The **orchestrator** writes this file — `@planner` is read-only. Keep it short and
-mechanical:
+The agent doing the work writes this file. Keep it short and mechanical:
 
 ```markdown
 ## Decision List — <request>

@@ -1,50 +1,22 @@
 ---
 title: Agents
-description: Seven specialist agents — what each one owns, its tools, and when to use it.
+description: Four specialist agents — what each one owns, its tools, and when to use it.
 sidebar:
   label: Overview
   order: 3
 tableOfContents: false
 ---
 
-Every agent has one job and its own tool permissions. The list below is ordered by how often
-you will reach for it, not alphabetically.
+The kit ships three read-only subagents and one CI runner. Writing code is left to
+OpenCode's built-in `build` and `plan` agents; these agents judge and ground the work.
 
 <div class="agent-grid">
-  <a class="agent-card agent-card--lead" href="#orchestrator">
-    <span class="agent-card__role">Plans the work</span>
-    <strong>orchestrator</strong>
-    <p>Scopes the task, writes the plan, then delegates. It has no edit tool, so it can never
-    change a file — the safety property that makes it safe to hand a whole feature to.</p>
-    <span class="agent-card__badge">primary · plan-only</span>
-  </a>
-
-  <a class="agent-card" href="#codebase">
-    <span class="agent-card__role">Implements</span>
-    <strong>codebase</strong>
-    <p>Works across ten language and framework profiles with automatic detection.</p>
-    <span class="agent-card__badge">edits code</span>
-  </a>
-
-  <a class="agent-card" href="#review">
+  <a class="agent-card agent-card--lead" href="#review">
     <span class="agent-card__role">Reviews</span>
     <strong>review</strong>
-    <p>Reports security, performance and correctness findings. The review gate decides what blocks.</p>
+    <p>Judges a frozen diff through one lens at a time, then merges the lens reports in a
+    judge pass. It has no edit or shell tool.</p>
     <span class="agent-card__badge">read-only</span>
-  </a>
-
-  <a class="agent-card" href="#docs">
-    <span class="agent-card__role">Documents</span>
-    <strong>docs</strong>
-    <p>Turns a finished change into the written record.</p>
-    <span class="agent-card__badge">writes docs</span>
-  </a>
-
-  <a class="agent-card" href="#planner">
-    <span class="agent-card__role">Checks plans</span>
-    <strong>planner</strong>
-    <p>Read-only plan creation and plan review, before anything is executed.</p>
-    <span class="agent-card__badge">no edits</span>
   </a>
 
   <a class="agent-card" href="#researcher">
@@ -60,40 +32,36 @@ you will reach for it, not alphabetically.
     <p>Grades content against a rubric with line-cited fixes.</p>
     <span class="agent-card__badge">read-only</span>
   </a>
+
+  <a class="agent-card" href="#gatekeeper">
+    <span class="agent-card__role">Runs the gate in CI</span>
+    <strong>gatekeeper</strong>
+    <p>Dispatches the lenses and judge on a pull request; writes only the outcome file.</p>
+    <span class="agent-card__badge">no shell · no web</span>
+  </a>
 </div>
-
-## orchestrator
-
-The coordinator. Give it an outcome, not a sequence of steps.
-
-```txt title="TUI"
-@orchestrator Build a user authentication API with JWT tokens
-```
-
-It writes a plan, names the agents, and stops for approval before anything is edited.
-
-## codebase
-
-Implements across .NET, Python, TypeScript, Flutter, Go, Java, Node.js, React, Ruby and Rust.
-Profile detection picks the right conventions and test command for the repository it is in.
 
 ## review
 
-Read-only. It reports findings and severity; the [review gate](/review-gate/) is what decides
-whether a change is blocked.
+Each brief names one lens: `requirements`, `code`, `security`, `architecture`,
+`ux-responsive`, or `ponytail`. Each lens lists what to flag and what not to, so lenses
+do not repeat each other or report what a script already checks. A `judge` brief merges
+the lens reports into one outcome: approve, approve with comments, or changes requested.
 
-## docs
+Run it through `/review-gate` (local), the CI template (enforcing), or `/code-review`
+for an ad-hoc scope. See [Review gate](/review-gate/).
 
-Generates the written record: what changed, why, and where to look next.
+## gatekeeper
 
-## planner
-
-Creates and reviews plans without touching files. Use it to pressure-test a plan before
-spending implementation tokens on it.
+The CI runner for `templates/ci/review-gate.yml`. It dispatches the lenses and the judge
+on a pull request and writes `.gate/outcome.txt`. Its permissions, not its prompt, keep a
+hostile diff contained: no shell, no web access, and `.gate/outcome.txt` is the only file
+it may edit. Locally, use `/review-gate` instead.
 
 ## researcher
 
-Read-only research against primary sources. Use it when a decision is expensive to reverse.
+Read-only research against primary sources. Use it when a decision is expensive to
+reverse; the `decision-grounding` skill dispatches it.
 
 ## brutal-critic
 

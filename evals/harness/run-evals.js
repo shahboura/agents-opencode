@@ -6,9 +6,7 @@ const path = require('path');
 const { BUILTIN_COMMAND_AGENTS } = require('../../scripts/lib/builtin-agents');
 
 const RULES = {
-  PLANNER_READ_ONLY: 'planner-read-only',
-  ORCHESTRATOR_PLAN_LOOP: 'orchestrator-plan-loop',
-  REVIEW_VERIFICATION_GATE: 'review-verification-gate',
+  REVIEW_READ_ONLY: 'review-read-only',
   COMMAND_ROUTING_METADATA: 'command-routing-metadata',
   PERMISSION_INVARIANTS: 'permission-invariants',
 };
@@ -166,14 +164,8 @@ function readExpectedContracts(rootDir) {
   const contractPath = path.join(rootDir, 'evals', 'fixtures', 'expected-contracts.json');
   if (!fs.existsSync(contractPath)) {
     return {
-      planner: {
-        requiredBodyPatterns: ['read-only', 'no code edits'],
-      },
-      orchestrator: {
-        requiredBodyPatterns: ['planning phase', 'await approval', 'safe execution loop protocol'],
-      },
       review: {
-        requiredBodyPatterns: ['verification gate', 'pass / pass-with-conditions / fail'],
+        requiredBodyPatterns: ['read-only reviewer', 'do not flag', 'judge'],
       },
     };
   }
@@ -220,66 +212,24 @@ function expectBodyPatterns(issues, ruleId, target, body, patterns) {
   }
 }
 
-function runPlannerReadOnlyRule(issues, planner, expectedContracts) {
-  if (!planner) {
-    addIssue(issues, RULES.PLANNER_READ_ONLY, '.opencode/agents/planner.md', 'Planner agent file is missing');
-    return;
-  }
-
-  const permissionBlock = extractPermissionBlock(planner.frontmatter);
-  const permissionMap = parseMapEntries(permissionBlock, 2);
-
-  if (permissionMap.get('*') !== 'deny') {
-    addIssue(issues, RULES.PLANNER_READ_ONLY, planner.relativePath, 'Planner permission must include "*": "deny"');
-  }
-
-  if (permissionMap.get('edit') !== 'deny') {
-    addIssue(issues, RULES.PLANNER_READ_ONLY, planner.relativePath, 'Planner edit permission must be deny');
-  }
-
-  if (permissionMap.get('bash') !== 'deny') {
-    addIssue(issues, RULES.PLANNER_READ_ONLY, planner.relativePath, 'Planner bash permission must be deny');
-  }
-
-  expectBodyPatterns(
-    issues,
-    RULES.PLANNER_READ_ONLY,
-    planner.relativePath,
-    planner.body,
-    expectedContracts.planner.requiredBodyPatterns
-  );
-}
-
-function runOrchestratorPlanLoopRule(issues, orchestrator, expectedContracts) {
-  if (!orchestrator) {
-    addIssue(issues, RULES.ORCHESTRATOR_PLAN_LOOP, '.opencode/agents/orchestrator.md', 'Orchestrator agent file is missing');
-    return;
-  }
-
-  expectBodyPatterns(
-    issues,
-    RULES.ORCHESTRATOR_PLAN_LOOP,
-    orchestrator.relativePath,
-    orchestrator.body,
-    expectedContracts.orchestrator.requiredBodyPatterns
-  );
-}
-
-function runReviewVerificationRule(issues, review, expectedContracts) {
+// The reviewer judges a change it must not be able to alter: deny by default,
+// no edits, no shell.
+function runReviewReadOnlyRule(issues, review, expectedContracts) {
   if (!review) {
-    addIssue(issues, RULES.REVIEW_VERIFICATION_GATE, '.opencode/agents/review.md', 'Review agent file is missing');
+    addIssue(issues, RULES.REVIEW_READ_ONLY, '.opencode/agents/review.md', 'Review agent file is missing');
     return;
   }
 
-  const permissionBlock = extractPermissionBlock(review.frontmatter);
-  const permissionMap = parseMapEntries(permissionBlock, 2);
-  if (permissionMap.get('edit') === 'allow' || permissionMap.get('write') === 'allow') {
-    addIssue(issues, RULES.REVIEW_VERIFICATION_GATE, review.relativePath, 'Review agent should not allow edit/write permissions');
+  const permissionMap = parseMapEntries(extractPermissionBlock(review.frontmatter), 2);
+  for (const [key, expected] of [['*', 'deny'], ['edit', 'deny'], ['bash', 'deny']]) {
+    if (permissionMap.get(key) !== expected) {
+      addIssue(issues, RULES.REVIEW_READ_ONLY, review.relativePath, `Review permission "${key}" must be ${expected}`);
+    }
   }
 
   expectBodyPatterns(
     issues,
-    RULES.REVIEW_VERIFICATION_GATE,
+    RULES.REVIEW_READ_ONLY,
     review.relativePath,
     review.body,
     expectedContracts.review.requiredBodyPatterns
@@ -438,14 +388,10 @@ function main() {
   const knownSkills = collectSkillNames(root);
   const expectedContracts = readExpectedContracts(root);
 
-  const planner = agents.find((agent) => agent.id === 'planner');
-  const orchestrator = agents.find((agent) => agent.id === 'orchestrator');
   const review = agents.find((agent) => agent.id === 'review');
 
   const issues = [];
-  runPlannerReadOnlyRule(issues, planner, expectedContracts);
-  runOrchestratorPlanLoopRule(issues, orchestrator, expectedContracts);
-  runReviewVerificationRule(issues, review, expectedContracts);
+  runReviewReadOnlyRule(issues, review, expectedContracts);
   runCommandRoutingRule(issues, commands, knownAgents);
   runPermissionInvariantRule(issues, agents, knownSkills, taskTargets);
 

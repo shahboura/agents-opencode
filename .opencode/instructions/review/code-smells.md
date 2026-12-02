@@ -1,6 +1,6 @@
 # Code Smells — the twelve baseline smells
 
-Companion to `SKILL.md`. Load the entries that match what you found; you do not need
+Reference for the `ponytail` and `architecture` review lenses. Load the entries that match what you found; you do not need
 the whole list to name one smell.
 
 **These are judgement calls, not lint rules.** A smell is a hint that reading or

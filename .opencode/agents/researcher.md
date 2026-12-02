@@ -2,7 +2,6 @@
 description: Read-only research subagent that grounds high-stakes decisions in primary sources before implementation
 mode: subagent
 temperature: 0.1
-steps: 20
 permission:
   "*": "deny"
   read:

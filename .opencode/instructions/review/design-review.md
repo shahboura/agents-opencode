@@ -1,6 +1,6 @@
 # Design Review — rubric for a UI diff
 
-Companion to `SKILL.md`. Use it when reviewing a UI diff (page, component, styling
+Reference for the `ux-responsive` review lens. Use it when reviewing a UI diff (page, component, styling
 change, or a screenshot attached to a PR), not when auditing a whole product.
 
 ## Reference first
@@ -12,7 +12,7 @@ Before judging anything below, find the project's visual reference:
    A diff that deviates from a signed-off `DESIGN.md` is a finding, even if the new look
    is pleasant. If the file is marked proposed or "needs sign-off", treat it as a draft:
    cite it, but do not fail a diff for deviating from an unconfirmed value. For a new
-   project, copy `references/design.template.md` to `DESIGN.md` and fill it in.
+   project, copy `design.template.md` (next to this file) to `DESIGN.md` and fill it in.
 2. **If `DESIGN.md` is absent, look for an in-repo pattern first** — an existing page,
    layout, or component library in the same product. Reuse beats invention: say which
    existing pattern the diff should follow and cite the file.
@@ -39,8 +39,22 @@ substitute your own taste. Propose nothing that is not already in the repo.
 | Radius and motion | Are radius and duration tokens shared, and motion purposeful (feedback, not decoration)? | Mixed corner radii, bounce/parallax on a form, animation that ignores `prefers-reduced-motion` |
 | States | Are loading, empty, error, and long-content states designed, not just the happy path? | Spinner with no skeleton, blank panel when the list is empty, unhandled error path |
 
-Also verify the responsive and accessibility baseline in `SKILL.md` (reflow, focus,
-target size, contrast) — this rubric does not repeat those checks.
+## Responsive and accessibility baseline
+
+Check these before the rubric above (WCAG 2.2 AA):
+
+- **Reflow:** primary content works at 320 CSS px wide (or 400% zoom) with no
+  horizontal scrolling; critical content is adapted, not hidden, at small widths.
+- **Fluid layout:** `flex`, `grid`, `%`, `fr`, or `clamp` rather than fixed pixel widths;
+  media scales with `max-width: 100%`; breakpoints follow content, not device names.
+- **Keyboard and focus:** every interactive control is reachable by keyboard and shows a
+  visible focus state.
+- **Target size:** pointer targets are at least 24x24 CSS px, or spaced so they do not
+  overlap.
+- **Contrast and meaning:** text and UI contrast meet AA, and color is never the only
+  signal.
+- **Input modes:** nothing essential depends on hover; check coarse pointers too.
+- **Web viewport:** `<meta name="viewport" content="width=device-width, initial-scale=1">`.
 
 ## Pass/fail checklist
 

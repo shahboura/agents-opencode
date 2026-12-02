@@ -33,7 +33,6 @@ const DENY_FAMILIES = [
   { label: 'force-push (-f)', pattern: /^git push -f\*$/ },
   { label: 'force-push (* -f)', pattern: /^git push \* -f\*$/ },
 ];
-const SHELL_AGENTS = ['codebase', 'orchestrator'];
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -124,12 +123,15 @@ function testReadSecretDenies(agents) {
   }
 }
 
+// Skill-free by design: researcher gathers evidence, gatekeeper runs on untrusted PRs.
+const SKILL_FREE_AGENTS = new Set(['researcher', 'gatekeeper']);
+
 function testSkillPolicy(agents) {
   for (const agent of agents) {
-    if (agent.name === 'researcher') {
+    if (SKILL_FREE_AGENTS.has(agent.name)) {
       assert(
         childMap(agent, 'skill') === null && childValue(agent, 'skill') === null,
-        'researcher: must not have permission.skill'
+        `${agent.name}: must not have permission.skill`
       );
       continue;
     }
@@ -164,103 +166,31 @@ function testDenyOrdering(agents) {
   }
 }
 
-function matchesPattern(pattern, command) {
-  const match = (value) =>
-    new RegExp(`^${value.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(command);
-  // OpenCode also matches a pattern ending in " *" against the command without arguments.
-  // Host behavior: v2 permission matching (packages/core/src/util/wildcard.ts, docs permissions#matching).
-  return match(pattern) || (pattern.endsWith(' *') && match(pattern.slice(0, -2)));
-}
-
-// Documents OpenCode behavior: the last matching pattern decides.
-function resolveShell(bash, command) {
-  let decision = null;
-  for (const [pattern, effect] of bash) {
-    if (matchesPattern(pattern, command)) decision = effect;
+// In CI the gatekeeper and every agent it can start read an untrusted diff, so
+// none of them may run commands or reach the web.
+function testGatekeeperReachDeniesShellAndWeb(agents) {
+  const byName = new Map(agents.map((agent) => [agent.name, agent]));
+  const seen = new Set();
+  const queue = ['gatekeeper'];
+  while (queue.length) {
+    const name = queue.shift();
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const agent = byName.get(name);
+    if (!agent) continue; // built-in targets such as explore
+    for (const key of ['bash', 'webfetch', 'websearch']) {
+      const value = childValue(agent, key);
+      const allowed = value === 'allow' || value === 'ask' || (value === null && childMap(agent, key) !== null);
+      assert(!allowed, `${name}: reachable from gatekeeper, so "${key}" must be denied`);
+    }
+    const task = childMap(agent, 'task');
+    if (task) {
+      for (const [target, effect] of task) {
+        if (target !== '*' && effect === 'allow') queue.push(target);
+      }
+    }
   }
-  return decision;
-}
-
-// OpenCode v2 may resolve a compound command to several resources, so every part
-// has to clear the policy on its own; one ask or deny makes the whole command ask.
-function resolveCompound(bash, command) {
-  return command
-    .split(/\s*(?:&&|\|\||;|\|)\s*/)
-    .map((part) => resolveShell(bash, part))
-    .reduce((worst, decision) => {
-      if (worst === 'deny' || decision === 'deny') return 'deny';
-      if (worst === 'ask' || decision !== 'allow') return 'ask';
-      return 'allow';
-    }, 'allow');
-}
-
-function testShellMatcher(agents) {
-  for (const name of SHELL_AGENTS) {
-    const agent = agents.find((candidate) => candidate.name === name);
-    assert(agent, `${name}: agent file not found`);
-    const bash = childMap(agent, 'bash');
-    assert(bash, `${name}: expected a nested permission.bash mapping`);
-
-    assert(
-      resolveShell(bash, 'TEST_DATABASE_URL=x pnpm exec vitest run') === 'ask',
-      `${name}: expected an env-prefixed test command to fall through to the "*": "ask" guard`
-    );
-    // Existing test-runner entries, including bare forms covered by the trailing " *".
-    for (const command of [
-      'npm test',
-      'npm run test',
-      'pnpm test',
-      'yarn test',
-      'yarn run test',
-      'bun test',
-      'bun run test',
-      'pytest',
-      'go test',
-      'cargo test',
-      'mvn test',
-      'rails test',
-    ]) {
-      assert(resolveShell(bash, command) === 'allow', `${name}: expected "${command}" to be allowed`);
-    }
-    // Playwright's official scaffold commands and the installed binary may run tests;
-    // installs, env prefixes, and secret reads chained to them still ask.
-    for (const command of [
-      'npx playwright test',
-      'npx playwright test --project=desktop',
-      'pnpm exec playwright test',
-      'pnpm exec playwright test --project=desktop',
-      'yarn playwright test',
-      'yarn playwright test --project=desktop',
-      './node_modules/.bin/playwright test',
-      './node_modules/.bin/playwright test --project=desktop',
-    ]) {
-      assert(resolveShell(bash, command) === 'allow', `${name}: expected "${command}" to be allowed`);
-    }
-    for (const command of [
-      'npx playwright install chromium',
-      'pnpm exec playwright install',
-      'yarn playwright install',
-      './node_modules/.bin/playwright install',
-      'PLAYWRIGHT_BROWSERS_PATH=x npx playwright test',
-      'PLAYWRIGHT_BROWSERS_PATH=x ./node_modules/.bin/playwright test',
-      'mvn test exec:exec -Dexec.executable=bash',
-      'mvn test -f /tmp/pom.xml',
-    ]) {
-      assert(resolveShell(bash, command) === 'ask', `${name}: expected "${command}" to ask`);
-    }
-    assert(
-      resolveCompound(bash, 'npx playwright test && cat .env') === 'ask',
-      `${name}: expected a &&-chained secret read to ask`
-    );
-    assert(resolveShell(bash, 'rm -rf build') === 'deny', `${name}: expected "rm -rf" to match a shell deny`);
-    // Current behavior: the redirection guards also match `2>&1`, so this asks.
-    assert(resolveShell(bash, 'echo 2>&1') === 'ask', `${name}: expected the redirection guard to match "echo 2>&1"`);
-    // A secret read hidden behind an allowlisted prefix must not ride through.
-    assert(
-      resolveCompound(bash, 'git status && cat .env') === 'ask',
-      `${name}: expected "git status && cat .env" to resolve to "ask" (compound parts resolve separately)`
-    );
-  }
+  assert(seen.has('review'), 'gatekeeper must be able to start review');
 }
 
 function main() {
@@ -270,7 +200,7 @@ function main() {
     testReadSecretDenies(agents);
     testSkillPolicy(agents);
     testDenyOrdering(agents);
-    testShellMatcher(agents);
+    testGatekeeperReachDeniesShellAndWeb(agents);
     console.log('✅ Agent permission tests passed');
   } catch (err) {
     console.error('❌ Agent permission tests failed');

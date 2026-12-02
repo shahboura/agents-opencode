@@ -16,8 +16,7 @@ confidence is unreliable, so the gate escalates to evidence instead.
 :::
 
 It is defined by the `decision-grounding` skill, executed by the read-only
-`@researcher` subagent, and wired into the orchestrator as **Pattern 9: Decision
-Grounding Gate**.
+`@researcher` subagent. Load it from `build` or `plan` when a trigger below applies.
 
 ## Structural triggers (T1–T4)
 

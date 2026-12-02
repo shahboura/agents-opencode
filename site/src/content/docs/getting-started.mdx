@@ -11,7 +11,7 @@ Get up and running with OpenCode agents in under 5 minutes.
 
 :::tip[What you get]
 - A working install in either project or global scope.
-- A first `@orchestrator` prompt that returns a plan.
+- A first `/review-gate` run on a staged change.
 - Update, uninstall, and status commands you can rerun any time.
 :::
 
@@ -40,7 +40,7 @@ Get up and running with OpenCode agents in under 5 minutes.
     then verify `.opencode/agents/`,
     `.opencode/skills/`, and
     `.opencode/commands/`. Report the counts
-    (7 agents, 28 skills, 16 commands),
+    (4 agents, 10 skills, 7 commands),
     and run `npx agents-opencode --status`.
     ```
 
@@ -58,9 +58,6 @@ Get up and running with OpenCode agents in under 5 minutes.
     # Project install
     npx agents-opencode --project .
 
-    # Keep only selected language skills for a lighter install
-    npx agents-opencode --global --languages python,typescript
-
     # Update existing installation
     npx agents-opencode --update
 
@@ -68,8 +65,7 @@ Get up and running with OpenCode agents in under 5 minutes.
     npx agents-opencode --update --all
     ```
 
-    `--languages` keeps only the requested language skills, pruning the others from `.opencode/skills/`.
-    Non-language skills always remain, and skills load on demand; pack agents allow host skills by default.
+    Skills load on demand, and pack agents allow host skills by default.
 
   </TabItem>
 </Tabs>
@@ -88,11 +84,19 @@ Get up and running with OpenCode agents in under 5 minutes.
    /init
    ```
 
-3. Ask for help:
+3. Make a change with the built-in `build` agent, stage it with `git add`, then run the
+   gate:
 
    ```txt title="TUI"
-   @orchestrator Build a user authentication API with JWT tokens
+   /review-gate
    ```
+
+   It freezes the staged diff, runs your checks, sends the diff to the `@review` lenses,
+   and reports the judge's outcome.
+
+4. For enforcement, copy `templates/ci/review-gate.yml` from the package into
+   `.github/workflows/` and follow `templates/ci/README.md`. See
+   **[Review gate](/review-gate/)**.
 
 ## Install reference
 
@@ -156,7 +160,7 @@ To restore files, use `backup-manifest.json` from a backup session and copy the 
 ### OpenCode v1/v2 support
 
 The pack supports OpenCode **v1** and **v2** from one source. On **v2.0.30** the pack's
-10 agents were discovered from v1-shaped frontmatter; **2.0.32** confirmed the resolved
+agents were discovered from v1-shaped frontmatter; **2.0.32** confirmed the resolved
 permission rules; on **2.2.5** the secret-read guard blocked a `.pem` read and the
 `context` hook re-injected the pack's context block after a 578k-token compaction.
 Session-error logging, context-budget bands, shell-env version injection, and plugin-spec
@@ -196,8 +200,7 @@ Full details: **[OpenCode v1/v2 Support](/opencode-v1-v2-support/)**.
 - OpenCode runtime command: `opencode`
 - Git is not required for `npx`/`npm` installs.
 - `AGENTS.md` is created on first run or via `/init`.
-- Coding standards are delivered as on-demand skills in
-  `.opencode/skills/<name>/SKILL.md`.
+- Language and framework rules belong in your linters and CI, not in skills.
 
 ## Verify It Worked
 
@@ -209,6 +212,7 @@ Prints `installed` or `not installed` for the global and project scopes.
 
 ## Next Steps
 
+- **[Review gate](/review-gate/)**
 - **[Agents](/agents/)**
 - **[Customization](/customization/)**
 - **[Commands & Skills](/commands/)**

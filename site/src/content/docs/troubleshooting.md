@@ -24,11 +24,6 @@ sidebar:
 - Add project context to `AGENTS.md`
 - Check that instruction files exist in `.opencode/instructions/`
 
-### Wrong language detected
-
-- Add `*.sln`, `pyproject.toml`, or `tsconfig.json`
-- The `@codebase` agent auto-detects based on project markers
-
 ### Tests failing after changes
 
 - Ask the agent to fix with error output
@@ -126,10 +121,9 @@ sidebar:
 ### Skills not loading
 
 - Skills are invoked through agents, not directly from the TUI
-- Ask an agent to use the skill by name (e.g., "Use the project-bootstrap skill")
+- Ask an agent to use the skill by name (e.g., "Use the alignment skill")
 - Verify skill files exist in `.opencode/skills/[skill-name]/SKILL.md`
 - Confirm the requested skill matches the active task domain (skills load on demand)
-- If stack/domain is unclear, clarify the target language before asking for skill usage
 - Note: this repository ships **core-only skills**; if a skill is neither in the pack nor
   provided by the host, it will not be available.
 
