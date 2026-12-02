@@ -44,7 +44,7 @@ Use this format when creating a multi-phase plan:
 
 ## Agent Selection Guide
 
-**Delegation model:** Only `subagent`/`all` agents can be invoked by the orchestrator with the Task tool; `primary` agents (`em-advisor`, `blogger`) require a manual switch (Tab) or a user `@mention`. The orchestrator's `permission.task` allowlist enforces this. Below, `@`-prefixed entries are delegation targets; un-prefixed entries are `primary` agents the user invokes directly.
+**Delegation model:** Only `subagent`/`all` agents can be invoked by the orchestrator with the Task tool. The orchestrator's `permission.task` allowlist enforces this. Below, `@`-prefixed entries are delegation targets.
 
 **@codebase** — Feature implementation, bug fixes, refactoring, test creation. Use for cross-domain or unfamiliar-stack work (multi-language validation, auto-detection). For single-file/single-domain changes, orchestrator may implement directly — see Implementation Routing in the orchestrator agent.
 
@@ -54,13 +54,7 @@ Use this format when creating a multi-phase plan:
 
 **@planner** — Read-only codebase analysis, detailed implementation planning, risk assessment before implementation.
 
-**em-advisor** *(primary — manual handoff)* — Engineering leadership guidance, stakeholder communication, team execution and prioritization.
-
-**blogger** *(primary — manual handoff)* — Blog post creation, YouTube scripts, podcast outlines.
-
 **@brutal-critic** — Content quality reviews, framework-based scoring, pre-publish validation.
-
-**@legal-advisor** — Legal research, regulatory compliance, license auditing, data privacy, export control, contract evaluation.
 
 **@researcher** — Read-only grounding of high-stakes (T1–T4) decisions in current primary sources; see Pattern 9.
 
@@ -90,12 +84,10 @@ orchestrator → @codebase (implement + tests)
           → @review (final validation)
 ```
 
-### Pattern 4: Legal Review Cycle
-```
-orchestrator → @legal-advisor (legal research / compliance analysis)
-            → @review (validate findings)
-            → @codebase (remediate issues / apply recommendations)
-```
+### Pattern 4: (retired)
+
+Legal review left the pack; dependency licenses belong to a license scanner in CI. The
+number is kept so references to Patterns 5-9 stay stable.
 
 ### Pattern 5: Evaluator-Optimizer Loop
 ```
@@ -104,7 +96,7 @@ orchestrator → @codebase (generate solution)
             → @codebase (iterate based on feedback) ⊛ loop
             → @review (final gate)
 ```
-Use when quality criteria are well-defined and iterative refinement demonstrably improves output. The evaluator (`@review` or `@brutal-critic`) provides feedback; the generator (`@codebase`, or `blogger` via manual handoff) iterates. Run up to 3 refinement cycles before gating. Use for generation quality (docs/content/writing) — do NOT run Pattern 5 and Pattern 8 on the same artifact; if the change will hit the Pre-Commit Review Gate (Pattern 8), skip Pattern 5, since the panel already evaluates and refines.
+Use when quality criteria are well-defined and iterative refinement demonstrably improves output. The evaluator (`@review` or `@brutal-critic`) provides feedback; the generator (`@codebase`, or the agent applying the `blogger` skill) iterates. Run up to 3 refinement cycles before gating. Use for generation quality (docs/content/writing) — do NOT run Pattern 5 and Pattern 8 on the same artifact; if the change will hit the Pre-Commit Review Gate (Pattern 8), skip Pattern 5, since the panel already evaluates and refines.
 
 ### Pattern 6: Parallelized Sub-Tasks
 ```

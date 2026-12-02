@@ -1,6 +1,6 @@
 ---
 title: Agents
-description: Ten specialist agents — what each one owns, its tools, and when to use it.
+description: Seven specialist agents — what each one owns, its tools, and when to use it.
 sidebar:
   label: Overview
   order: 3
@@ -60,27 +60,6 @@ you will reach for it, not alphabetically.
     <p>Grades content against a rubric with line-cited fixes.</p>
     <span class="agent-card__badge">read-only</span>
   </a>
-
-  <a class="agent-card" href="#legal-advisor">
-    <span class="agent-card__role">Checks compliance</span>
-    <strong>legal-advisor</strong>
-    <p>Jurisdiction-aware legal and licence review.</p>
-    <span class="agent-card__badge">read-only</span>
-  </a>
-
-  <a class="agent-card" href="#em-advisor">
-    <span class="agent-card__role">Team strategy</span>
-    <strong>em-advisor</strong>
-    <p>Engineering-management decisions, team dynamics and technical strategy.</p>
-    <span class="agent-card__badge">primary</span>
-  </a>
-
-  <a class="agent-card" href="#blogger">
-    <span class="agent-card__role">Writes content</span>
-    <strong>blogger</strong>
-    <p>Tech, finance and leadership writing with fact validation.</p>
-    <span class="agent-card__badge">primary</span>
-  </a>
 </div>
 
 ## orchestrator
@@ -120,14 +99,7 @@ Read-only research against primary sources. Use it when a decision is expensive 
 
 Grades a draft against a rubric and returns line-cited fixes.
 
-## legal-advisor
+## Content writing
 
-Jurisdiction-aware analysis: contracts, licensing, employment and compliance.
-
-## em-advisor
-
-Leadership and team decisions. Not a coding agent.
-
-## blogger
-
-Content creation with fact validation. Not a coding agent.
+No dedicated agent: `/blog-post` runs on the built-in `build` agent with the `blogger` skill
+(`career-writing` for resumes, cover letters, and bios) and sends the draft to `brutal-critic`.

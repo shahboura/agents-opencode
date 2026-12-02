@@ -37,7 +37,7 @@ Install the OpenCode agents pack in this session's project.
 | --- | --- | --- |
 | Environment | `node --version`, `npm --version`, `opencode --version` | The prerequisites on [Getting Started](/getting-started/) are actually present |
 | Install | `npx agents-opencode --project .` | Writes `.opencode/` in the current project |
-| Verify | `ls .opencode/agents`, `ls .opencode/skills`, `ls .opencode/commands` | 10 agents, 28 skills, 18 commands landed |
+| Verify | `ls .opencode/agents`, `ls .opencode/skills`, `ls .opencode/commands` | 7 agents, 28 skills, 16 commands landed |
 | Smoke test | `/init` then `@orchestrator <task>` | The orchestrator loads and plans |
 
 ## Scope: Project or Global
@@ -54,13 +54,13 @@ reports fewer than 28 skills — 28 is the default full install.
 ## Verify It Worked
 
 ```bash
-# 10 agents
+# 7 agents
 ls .opencode/agents | wc -l
 
 # 28 skills
 ls .opencode/skills | wc -l
 
-# 18 slash commands
+# 16 slash commands
 ls .opencode/commands/*.md | grep -v README | wc -l
 ```
 

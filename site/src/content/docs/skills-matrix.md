@@ -18,20 +18,17 @@ Quick read:
 - Pack agents use `"*": "allow"`; hosts may restrict via a v2 `integration.use` policy
   or by editing the installed agent file.
 - Language-heavy agents prefer language/domain skills.
-- Docs/content/EM agents stay intentionally narrow in practice.
+- Docs and content agents stay intentionally narrow in practice.
 
 | Agent | Recommended skills |
 |---|---|
-| `codebase` | `dotnet`, `python`, `typescript`, `flutter`, `go`, `java-spring`, `node-express`, `react-next`, `ux-responsive`, `ruby-rails`, `rust`, `sql-migrations`, `legal-advisor`, `code-change-impact`, `refactoring`, `decision-grounding`, `systematic-debugging`, `test-driven-development`, `verification-before-completion`, `codebase-discovery` |
-| `orchestrator` | `dotnet`, `python`, `typescript`, `flutter`, `go`, `java-spring`, `node-express`, `react-next`, `ux-responsive`, `ruby-rails`, `rust`, `sql-migrations`, `project-bootstrap`, `blogger`, `brutal-critic`, `writing-for-agents`, `code-change-impact`, `refactoring`, `legal-advisor`, `alignment`, `decision-grounding`, `systematic-debugging`, `verification-before-completion`, `codebase-discovery` |
+| `codebase` | `dotnet`, `python`, `typescript`, `flutter`, `go`, `java-spring`, `node-express`, `react-next`, `ux-responsive`, `ruby-rails`, `rust`, `sql-migrations`, `code-change-impact`, `refactoring`, `decision-grounding`, `systematic-debugging`, `test-driven-development`, `verification-before-completion`, `codebase-discovery` |
+| `orchestrator` | `dotnet`, `python`, `typescript`, `flutter`, `go`, `java-spring`, `node-express`, `react-next`, `ux-responsive`, `ruby-rails`, `rust`, `sql-migrations`, `project-bootstrap`, `blogger`, `career-writing`, `brutal-critic`, `writing-for-agents`, `code-change-impact`, `refactoring`, `alignment`, `decision-grounding`, `systematic-debugging`, `verification-before-completion`, `codebase-discovery` |
 | `planner` | `dotnet`, `python`, `typescript`, `flutter`, `go`, `java-spring`, `node-express`, `react-next`, `ux-responsive`, `ruby-rails`, `rust`, `sql-migrations`, `project-bootstrap`, `refactoring`, `alignment`, `writing-for-agents`, `adr`, `decision-grounding`, `codebase-discovery` |
 | `review` | `dotnet`, `python`, `typescript`, `flutter`, `go`, `java-spring`, `node-express`, `react-next`, `ux-responsive`, `ruby-rails`, `rust`, `sql-migrations`, `code-change-impact`, `security-audit`, `decision-grounding`, `codebase-discovery` (context only) |
 | `researcher` | _(none — read-only evidence gathering; skill-free by design)_ |
 | `docs` | `project-bootstrap`, `api-documentation`, `adr`, `writing-for-agents` |
-| `em-advisor` | `project-bootstrap`, `legal-advisor`, `blogger` |
-| `blogger` | `blogger`, `brutal-critic` |
-| `brutal-critic` | `brutal-critic`, `blogger` |
-| `legal-advisor` | `legal-advisor` |
+| `brutal-critic` | `brutal-critic`, `blogger`, `career-writing` |
 
 ## Notes
 
@@ -51,7 +48,7 @@ Use this as the canonical trigger reference for when agents should load skills.
 Note: canonical task→skill **trigger lines** live in the Skill Activation Policy of
 `codebase`, `orchestrator`, `planner`, and `review`; other agents follow the general
 on-demand policy below and may carry additional, narrower conditional load lines
-(e.g. `docs`, `em-advisor`).
+(e.g. `docs`).
 
 | Task intent | Skill to load | Typical agents |
 |---|---|---|
@@ -59,12 +56,12 @@ on-demand policy below and may carry additional, narrower conditional load lines
 | Responsive UX across phone/tablet/desktop | `ux-responsive` | `codebase`, `review`, `planner`, `orchestrator` |
 | UI/UX design, styling, palettes, typography (host skill) | `ui-ux-pro-max` (if present; one focused query, never paste dataset rows) | `codebase`, `orchestrator` |
 | Find where behavior lives, callers, reuse candidates, and pre-change blast radius (graph first, explore/grep fallback) | `codebase-discovery` (wraps host `graphify-usage` when present) | `codebase`, `orchestrator`, `planner`, `review` (context only) |
-| Content drafting (blogs, podcasts, YouTube, resumes, LinkedIn, bios) | `blogger` | `blogger`, `orchestrator`, `em-advisor` |
-| Content critique and scoring | `brutal-critic` | `brutal-critic`, `blogger`, `orchestrator` |
+| Content drafting (blogs, podcasts, YouTube, LinkedIn posts) | `blogger` | `build` (via `/blog-post`), `orchestrator` |
+| Career material (resumes, LinkedIn profiles, cover letters, bios) | `career-writing` + `blogger` | `build`, `orchestrator` |
+| Content critique and scoring | `brutal-critic` | `brutal-critic`, `orchestrator` |
 | Docs quality checks (lint/link/structure) | _(no skill — run `npm run validate:docs`)_ | `docs`, `review`, `planner`, `orchestrator` |
 | Agent/package diagnostics and configuration checks | _(no skill — run `npm run doctor` or `node scripts/validate-agents.js`)_ | `docs`, `review`, `planner`, `orchestrator` |
-| Project bootstrap scaffolding | `project-bootstrap` | `docs`, `planner`, `orchestrator`, `em-advisor` |
-| Legal research, compliance, contract review, license auditing, data privacy, IP, export controls | `legal-advisor` | `legal-advisor`, `codebase`, `orchestrator`, `em-advisor` |
+| Project bootstrap scaffolding | `project-bootstrap` | `docs`, `planner`, `orchestrator` |
 | Code change impact/blast-radius analysis, regression check, safe-to-merge verification | `code-change-impact` | `review`, `codebase`, `orchestrator` |
 | Ground high-stakes decisions in current best practice (dispatch `@researcher`; deprecations, API/version changes, workaround smell) | `decision-grounding` | `orchestrator`, `planner` |
 | Ambiguous, high-stakes, or acceptance-criteria-free request needing decisions settled before planning | `alignment` | `orchestrator`, `planner` |
@@ -102,7 +99,6 @@ Arguments passed in `/command-name [argument]` are forwarded to the command body
 | `/create-readme` | `docs` | Generate or improve a README |
 | `/design-audit` | `researcher` | Reference-first design proposals against DESIGN.md |
 | `/generate-tests` | `codebase` | Generate targeted tests |
-| `/1-on-1-prep` | `em-advisor` | Prepare for a focused 1-on-1 |
 | `/execution-loop` | `orchestrator` | Bounded verify-and-continue execution loop |
 | `/plan-project` | `orchestrator` | Multi-phase implementation plan |
 | `/refactor-plan` | `planner` | Safe staged refactor strategy |
@@ -110,8 +106,7 @@ Arguments passed in `/command-name [argument]` are forwarded to the command body
 | `/security-audit` | `review` | Security-focused code and config review |
 | `/stop-loop` | `orchestrator` | Halt loop execution and report current state |
 | `/checkpoint` | `orchestrator` | Structured phase-boundary checkpoint for human decision |
-| `/blog-post` | `blogger` | Draft a blog post |
-| `/legal-review` | `legal-advisor` | Review licenses, compliance, and data privacy |
+| `/blog-post` | `build` | Draft a blog post with the `blogger` skill |
 
 ## Verify It Worked
 

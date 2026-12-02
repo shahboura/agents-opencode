@@ -1,6 +1,6 @@
 # OpenCode Agents
 
-> Lean agent pack for OpenCode: 10 specialist agents, 28 on-demand skills, 18 slash
+> Lean agent pack for OpenCode: 7 specialist agents, 28 on-demand skills, 16 slash
 > commands. Plan, implement, review, and document without leaving the terminal.
 > MIT licensed. OpenCode v1 and v2 supported; on 2.2.5 the secret-read guard and the
 > context hook were observed, including the context block surviving compaction.
@@ -46,10 +46,9 @@ npx agents-opencode --update --all
 
 ## Facts
 
-- 10 agents: orchestrator, codebase, review, docs, planner, researcher, brutal-critic,
-  legal-advisor, em-advisor, blogger.
+- 7 agents: orchestrator, codebase, review, docs, planner, researcher, brutal-critic.
 - 28 skills, loaded on demand — no context cost until a skill is invoked.
-- 18 slash commands.
+- 16 slash commands.
 - Skills are host-compatible: pack agents allow host skills by default.
 - `--languages` prunes unused language skills; non-language skills always remain.
 

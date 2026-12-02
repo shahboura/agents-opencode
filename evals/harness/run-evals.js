@@ -3,6 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { BUILTIN_COMMAND_AGENTS } = require('../../scripts/lib/builtin-agents');
 
 const RULES = {
   PLANNER_READ_ONLY: 'planner-read-only',
@@ -302,7 +303,7 @@ function runCommandRoutingRule(issues, commands, knownAgents) {
 
     if (!agent) {
       addIssue(issues, RULES.COMMAND_ROUTING_METADATA, command.relativePath, 'Missing required frontmatter field: agent');
-    } else if (!knownAgents.has(agent)) {
+    } else if (!knownAgents.has(agent) && !BUILTIN_COMMAND_AGENTS.has(agent)) {
       addIssue(issues, RULES.COMMAND_ROUTING_METADATA, command.relativePath, `Command routes to unknown agent: ${agent}`);
     }
 

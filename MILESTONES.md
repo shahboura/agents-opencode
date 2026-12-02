@@ -19,6 +19,17 @@ Rules:
 - 3-5 bullets per entry; skip trivial edits.
 - Keep the file under 100 KB by pruning the oldest entries.
 
+### 2026-12-02 18:00 - Content tools reworked; em-advisor and legal-advisor removed
+
+**Agent:** claude-code
+**Summary:** Dropped em-advisor and legal-advisor, made blogger skill-only, split career-writing out, and tightened brutal-critic's rubric.
+- Removed agents em-advisor, legal-advisor, blogger; skill legal-advisor; commands `/1-on-1-prep`, `/legal-review`; em-advisor meeting instructions. Pattern 4 is retired but keeps its number.
+- `/blog-post` now targets the built-in `build` agent; the agent, schema, and eval validators accept built-in `build`/`plan`/`general` as command targets.
+- brutal-critic: concrete per-band rubric anchors, required target reader and goal, verdict mapped to Overall score, no `hidden`/`steps`, different-model guidance.
+- blogger: trigger-style description, expanded anti-slop rules, `scripts/slop-check.mjs` word-level checker; career content moved to the new `career-writing` skill with a no-invented-metrics rule.
+- Gate review (fresh-context reviewer) caught stale "Ten agents" counts the inventory check missed; the validator now reads number words and getting-started.mdx. Also fixed: slop-check curly apostrophes, fence matching, exit 2 on read errors; a shared built-in agent list with tests for both sides.
+- Doctor: all checks pass except gate tests (Windows symlink EPERM, also fails on main) and two checks tripped by the untracked benchmark folder.
+
 ### 2026-11-03 12:30 - Pruned plugin to guard + context; installer and CI fixes
 
 **Agent:** orchestrator

@@ -33,7 +33,7 @@ const DENY_FAMILIES = [
   { label: 'force-push (-f)', pattern: /^git push -f\*$/ },
   { label: 'force-push (* -f)', pattern: /^git push \* -f\*$/ },
 ];
-const SHELL_AGENTS = ['codebase', 'orchestrator', 'em-advisor'];
+const SHELL_AGENTS = ['codebase', 'orchestrator'];
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);

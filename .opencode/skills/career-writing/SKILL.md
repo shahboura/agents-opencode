@@ -1,26 +1,25 @@
-# Career Content Reference
+---
+name: career-writing
+description: Writes and revises resumes, LinkedIn profiles, cover letters, and professional bios. Use when the user asks to draft, tailor, or improve career material for a job application, promotion, or profile update.
+license: MIT
+compatibility: opencode
+metadata:
+  author: shahboura
+  version: "1.0.0"
+  audience: professionals
+  workflow: content-creation
+---
 
-> Part of the `blogger` skill. Use for resume writing, LinkedIn optimization,
-> cover letters, and professional bios.
+# Career Writing
 
-## When to Activate
+Tailor career material to a target role. Load the `blogger` skill alongside this one:
+its Voice and Anti-slop rules apply to career content too. This skill adds what is
+specific to career material.
 
-Activate this skill when:
-- Writing or updating a resume
-- Optimizing a LinkedIn profile (headline, summary, experience)
-- Drafting cover letters or professional bios
-- Preparing career narratives for promotions or job applications
-- Improving resume phrasing with action verbs and metrics
-- Checking ATS (Applicant Tracking System) compatibility
+## Facts come from the user
 
-## Which Agent to Use
-
-| Agent | Best For | Style |
-|-------|----------|-------|
-| **@em-advisor** | Career strategy — what to highlight, framing achievements, positioning for promotion | Strategic framing, achievement identification |
-| **@blogger** | Copywriting — punchy bullets, headline formulas, summary phrasing | Fast iteration, compelling language |
-
-**Recommended:** Use em-advisor to identify what to showcase, then blogger to polish the language.
+Achievements, titles, dates, and numbers come from the user. Ask for missing facts in
+one batch; never fill a gap with an invented metric, employer, or responsibility.
 
 ## Pre-Writing: Match Skills to the Job
 
@@ -69,7 +68,9 @@ Modern ATS platforms (Greenhouse, Lever, Workday, Ashby) handle basic tables and
 Avoid weak verbs: "Worked on," "Helped with," "Was responsible for," "Participated in"
 
 ### Quantifying Impact Without Exact Metrics
-When you don't have precise numbers, use reasonable estimates with approximate markers:
+Every number must come from the user. Never invent or "round up" a metric; ask for it,
+or ask what evidence exists (tickets, dashboards, reviews). When the user only has an
+estimate, mark it as one:
 - Time savings: "reduced deployment time by ~70%" or "cut review cycles from days to hours"
 - Volume/scale: "processed ~10K requests daily" or "supported 3x growth without adding headcount"
 - Before/after comparisons: "improved test coverage from ~40% to 85%"
@@ -138,8 +139,8 @@ Your Skills section should contain only hard/technical skills. Soft skills belon
 - Paragraph 4: Call to action + contact info
 - Research the company before writing; reference specific projects or values
 
-### Avoiding AI Detection
-Cover letters are increasingly screened for generic AI-generated language. To sound authentic:
+### Sound Specific, Not Templated
+Generic cover letters read as mass-produced, whoever wrote them. To be specific:
 - Reference a specific company project, blog post, or product launch — something a template couldn't know
 - Vary sentence structure; avoid the "I am writing to apply for X at Y because Z" monotone
 - Add one sentence that only you could write (a personal connection to the company's mission or domain)
@@ -171,4 +172,4 @@ Before delivering any career document:
 
 ## Quick Reference
 
-For detailed before/after examples and templates, see [career-examples/examples.md](career-examples/examples.md).
+For detailed before/after examples and templates, see [references/examples.md](references/examples.md).

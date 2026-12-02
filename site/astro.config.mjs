@@ -14,7 +14,7 @@ export default defineConfig({
     starlight({
       title: 'OpenCode Agents',
       description:
-        'OpenCode agents: 10 specialized agents and 28 on-demand skills for planning, implementation, review, and documentation.',
+        'OpenCode agents: 7 specialized agents and 28 on-demand skills for planning, implementation, review, and documentation.',
       lastUpdated: true,
       social: [
         {
@@ -97,14 +97,14 @@ export default defineConfig({
           tag: 'meta',
           attrs: {
             property: 'og:image:alt',
-            content: 'OpenCode Agents: 10 specialist agents, 28 on-demand skills, one install',
+            content: 'OpenCode Agents: 7 specialist agents, 28 on-demand skills, one install',
           },
         },
         {
           tag: 'meta',
           attrs: {
             name: 'twitter:image:alt',
-            content: 'OpenCode Agents: 10 specialist agents, 28 on-demand skills, one install',
+            content: 'OpenCode Agents: 7 specialist agents, 28 on-demand skills, one install',
           },
         },
       ],

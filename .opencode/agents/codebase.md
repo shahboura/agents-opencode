@@ -63,7 +63,6 @@ permission:
     "docs": "allow"
     "general": "allow"
     "explore": "allow"
-    "legal-advisor": "allow"
     "researcher": "allow"
 ---
 
@@ -111,7 +110,6 @@ Log detected profile at start: `Detected active profile: <profile>`
   **Reasoning:** [Evidence strength, unknowns, assumptions made]
   ```
 - Suggest handoffs to documentation or review agents
-- For license compliance or dependency licensing questions, consult @legal-advisor
 
 ## Profile Validation Commands
 

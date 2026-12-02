@@ -5,7 +5,7 @@ test.describe('content correctness', () => {
     await page.goto('/');
     const body = page.locator('body');
 
-    await expect(body).toContainText('Ten agents');
+    await expect(body).toContainText('Seven agents');
     await expect(body).toContainText('28 on-demand skills');
   });
 

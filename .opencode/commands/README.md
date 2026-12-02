@@ -26,7 +26,7 @@ Custom commands for common development tasks. Type `/command-name` in the OpenCo
 
 | Command | Description | Agent |
 | --------- | ------------- | ------- |
-| `/blog-post` | Write a blog post with research and fact validation | blogger |
+| `/blog-post` | Write a blog post with research and fact validation | build |
 | `/content-review` | Review content with harsh but constructive criticism | brutal-critic |
 
 ### Development
@@ -39,18 +39,6 @@ Custom commands for common development tasks. Type `/command-name` in the OpenCo
 | `/stop-loop` | Stop iterative loop execution and report current state | orchestrator |
 | `/checkpoint` | Structured phase-boundary checkpoint for human decision | orchestrator |
 | `/retro` | Turn the last task into one durable check, standard, or drill | orchestrator |
-
-### Management
-
-| Command | Description | Agent |
-| --------- | ------------- | ------- |
-| `/1-on-1-prep` | Prepare for effective 1-on-1 meetings with team members | em-advisor |
-
-### Compliance
-
-| Command | Description | Agent |
-| --------- | ------------- | ------- |
-| `/legal-review` | Review licenses, compliance, and data privacy | legal-advisor |
 
 ## Usage
 

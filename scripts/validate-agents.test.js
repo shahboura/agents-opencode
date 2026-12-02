@@ -67,6 +67,40 @@ function testValidFixturePasses(tmpRoot) {
   assert(result.status === 0, 'Expected valid fixture to pass agent validation');
 }
 
+function writeCommand(root, name, agent) {
+  const file = path.join(root, '.opencode', 'commands', `${name}.md`);
+  fs.writeFileSync(file, `---
+description: Test command
+agent: ${agent}
+subtask: false
+---
+
+# Test
+
+Do the thing.
+`);
+}
+
+// Built-in OpenCode agents are valid command targets; unknown names still fail.
+function testBuiltinCommandAgentPasses(tmpRoot) {
+  const fixture = path.join(tmpRoot, 'builtin-agent');
+  copyDirectory(path.join(fixturesRoot, 'valid'), fixture);
+  writeCommand(fixture, 'draft', 'build');
+  const result = runValidator(fixture);
+  assert(result.status === 0, `Expected a command targeting built-in 'build' to pass:
+${result.output}`);
+}
+
+function testUnknownCommandAgentFails(tmpRoot) {
+  const fixture = path.join(tmpRoot, 'unknown-agent');
+  copyDirectory(path.join(fixturesRoot, 'valid'), fixture);
+  writeCommand(fixture, 'draft', 'blogger');
+  const result = runValidator(fixture);
+  assert(result.status !== 0, 'Expected a command targeting an unknown agent to fail');
+  assert(result.output.includes("Unknown agent 'blogger'"), `Expected an unknown-agent error:
+${result.output}`);
+}
+
 function testAllowAllSkillPasses(tmpRoot) {
   const fixture = path.join(tmpRoot, 'allow-all-skill');
   copyDirectory(path.join(fixturesRoot, 'allow-all-skill'), fixture);
@@ -242,7 +276,7 @@ function testReadDenyBeforeAllowFails(tmpRoot) {
 // The pack shell allowlist order is load-bearing under last-match-wins:
 // wildcard first, then allows, then ask guards, then denies (denies win).
 function testPackShellAllowlistOrdering() {
-  for (const name of ['codebase', 'orchestrator', 'em-advisor']) {
+  for (const name of ['codebase', 'orchestrator']) {
     const file = path.join(repoRoot, '.opencode', 'agents', `${name}.md`);
     const frontmatter = frontmatterOf(fs.readFileSync(file, 'utf8'));
     const permission = analyzePermission(frontmatter);
@@ -267,6 +301,8 @@ function main() {
     console.log('Running agent validator tests...');
     testValidFixturePasses(tmpRoot);
     testAllowAllSkillPasses(tmpRoot);
+    testBuiltinCommandAgentPasses(tmpRoot);
+    testUnknownCommandAgentFails(tmpRoot);
     testInlineSkillChildFails(tmpRoot);
     testIndentedPermissionPasses(tmpRoot);
     testUnknownSkillWarns(tmpRoot);

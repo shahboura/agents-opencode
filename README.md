@@ -4,7 +4,7 @@
 
 <h1 align="center">OpenCode Agents</h1>
 
-<p align="center"><strong>Ten agents. 28 on-demand skills. 18 commands. One install.</strong></p>
+<p align="center"><strong>Seven agents. 28 on-demand skills. 16 commands. One install.</strong></p>
 
 <!-- markdownlint-disable MD013 -->
 <p align="center">
@@ -116,8 +116,8 @@ You approve the checkpoints; the specialists handle the handoffs.
 
 ## Agents
 
-Ten agents ship in the pack: **seven delegation targets** that the orchestrator calls, and
-**three primary agents** you run directly.
+Seven agents ship in the pack: the **orchestrator**, which you run directly, and **six
+delegation targets** that it calls.
 
 | Agent | Type | Best for |
 |---|---|---|
@@ -128,12 +128,12 @@ Ten agents ship in the pack: **seven delegation targets** that the orchestrator 
 | `@researcher` | Delegation target | Grounding high-stakes decisions in current best practice |
 | `@docs` | Delegation target | READMEs, API docs, ADRs, wiki pages |
 | `@brutal-critic` | Delegation target | Ruthless content QA scored against a rubric, with line-cited fixes |
-| `@legal-advisor` | Delegation target | License auditing, compliance checks, IP review, export controls |
-| `@blogger` | Primary (Tab switch / `@mention`) | Blog posts, YouTube scripts, podcast outlines, resumes, LinkedIn profiles |
-| `@em-advisor` | Primary (Tab switch / `@mention`) | 1-on-1 prep, team strategy, roadmap planning |
 
-`@blogger` and `@em-advisor` are **primary agents** — switch to them with Tab or mention them
-directly. They are not subagents (callable via the Task tool), so the orchestrator will not delegate to them.
+Content writing has no dedicated agent: `/blog-post` runs on the built-in `build` agent with
+the `blogger` skill (and `career-writing` for resumes, cover letters, and bios), then hands
+the draft to `@brutal-critic`. Trade-off: drafting runs under `build`'s host-default
+permissions rather than a deny-by-default pack agent, so it can run the skill's
+`slop-check.mjs`; the review step stays read-only.
 
 Canonical source for skill triggers and the host-skill policy: [Skills Matrix](https://agnts.elkodr.com/skills-matrix/).
 
@@ -159,10 +159,8 @@ Type `/command-name` in the TUI to run:
 | `/stop-loop` | Stop loop and summarize state |
 | `/checkpoint` | Phase-boundary checkpoint for human decision |
 | `/retro` | One durable check, standard, or drill from the last task |
-| `/1-on-1-prep` | Meeting preparation |
-| `/legal-review` | License, compliance, and data-privacy review |
 
-**Command surface:** the pack registers 56 catalog entries (10 agents + 18 commands + 28 skills).
+**Command surface:** the pack registers 51 catalog entries (7 agents + 16 commands + 28 skills).
 Kimaki/Discord caps the combined surface (agents + commands + skills + host skills) at 100 slash
 commands; if you hit the cap, trim low-value commands first.
 
@@ -188,7 +186,7 @@ Scope is core-only: additions pass demand, clear-gap, ownership, and licensing/p
 
 <details><summary>Permission configuration (host-friendly defaults)</summary>
 
-**Skills are allowed by default.** Nine of the ten agents can load any skill the host exposes
+**Skills are allowed by default.** Six of the seven agents can load any skill the host exposes
 (pack, plugin, or project) so host and plugin skills keep working; `researcher` is intentionally
 skill-free (read-only, deny-by-default baseline). To restrict skills, edit `permission.skill` in
 the installed agent file, or add a v2 hard-deny policy
@@ -196,7 +194,7 @@ the installed agent file, or add a v2 hard-deny policy
 `permission.skill` rule does **not** restrict pack agents: agent rules are appended last and win.
 Treat project skills in untrusted clones as untrusted content.
 
-**Shell allowlist (codebase / orchestrator / em-advisor only).** These three auto-approve
+**Shell allowlist (codebase / orchestrator only).** These two auto-approve
 content-free diagnostics (`git status`, `ls`, `docker ps`, `kimaki session list` — Kimaki is the
 Discord front end, inert when absent), `kimaki buttons`, and common test runners
 (`npm`/`pnpm`/`yarn`/`bun` test and run, `pytest`, `go test`, `cargo test`, `dotnet test`,

@@ -72,6 +72,11 @@ const checks = [
     args: ['scripts/validate-docs.test.js'],
   },
   {
+    name: 'Run slop-check tests',
+    command: process.execPath,
+    args: ['scripts/slop-check.test.js'],
+  },
+  {
     name: 'Run agent validator tests',
     command: process.execPath,
     args: ['scripts/validate-agents.test.js'],

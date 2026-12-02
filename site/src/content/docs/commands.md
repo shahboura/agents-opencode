@@ -30,13 +30,11 @@ Most commands accept an optional argument to scope the task:
 | `/generate-tests` | Generate targeted tests |
 | `/plan-project` | Multi-phase implementation plan |
 | `/execution-loop` | Bounded verify-and-continue execution loop |
-| `/legal-review` | Review licenses, compliance, and data privacy |
 | `/refactor-plan` | Safe staged refactor strategy |
 | `/retro` | One durable check, standard, or drill from the last task |
 | `/security-audit` | Security-focused code review |
 | `/stop-loop` | Halt loop execution and report state |
 | `/checkpoint` | Structured phase-boundary pause for human decision |
-| `/1-on-1-prep` | Prepare for a 1-on-1 meeting |
 
 ## Skills
 

@@ -1,7 +1,7 @@
 {
   "name": "agents-opencode",
   "version": "4.3.5",
-  "description": "OpenCode agents: 10 specialized agents and 28 on-demand skills for planning, implementation, review, and documentation. One command installs the pack; supports .NET, Python, TypeScript, Flutter, Go, Java, Node.js, React, Ruby, Rust, and SQL with least-privilege permissions and CI-validated agent contracts.",
+  "description": "OpenCode agents: 7 specialized agents and 28 on-demand skills for planning, implementation, review, and documentation. One command installs the pack; supports .NET, Python, TypeScript, Flutter, Go, Java, Node.js, React, Ruby, Rust, and SQL with least-privilege permissions and CI-validated agent contracts.",
   "files": [
     "install.js",
     "assets",
@@ -16,7 +16,8 @@
     ".opencode/skills",
     "opencode.json",
     "scripts/lib",
-    "!scripts/lib/opencode-schema.js"
+    "!scripts/lib/opencode-schema.js",
+    "!scripts/lib/builtin-agents.js"
   ],
   "main": "./.opencode/plugins/agents-opencode.ts",
   "exports": {

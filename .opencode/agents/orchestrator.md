@@ -64,7 +64,6 @@ permission:
     "review": "allow"
     "planner": "allow"
     "brutal-critic": "allow"
-    "legal-advisor": "allow"
     "researcher": "allow"
     "general": "allow"
     "explore": "allow"
@@ -111,7 +110,7 @@ When implementing directly, follow the @codebase profile detection rules and val
      frontier in one round, each question with a recommended answer, ≤3 rounds.
 
 2. **Classify Intent (LLM-Driven Routing)**
-   - Classify ambiguous requests into `implementation`, `documentation`, `review`, `planning`, `content`, or `legal`; route to the matching agent and pattern.
+   - Classify ambiguous requests into `implementation`, `documentation`, `review`, `planning`, or `content`; route to the matching agent and pattern.
    - Decompose and sequence multiple intents; present the classification for confirmation before dispatching.
 
 3. **Analyze Current State** - read the codebase; identify affected files, patterns, conventions, and similar implementations. For structural questions, load `codebase-discovery`.
@@ -169,7 +168,7 @@ Before claiming work is done, state each item — or an explicit reason it does 
 
 When creating a plan or delegating work, read `.opencode/instructions/orchestrator-reference.instructions.md` which contains: Planning Template, Agent Selection Guide, Coordination Patterns (9 patterns including Pre-Commit Review Gate and Decision Grounding Gate), Checkpoint Format, Fallback Routing, and Progress Tracking.
 
-Quick routing: subagent (Task tool) → @codebase, @docs, @review, @planner, @brutal-critic, @legal-advisor, @researcher (plus built-ins general/explore); manual handoff (Tab; `primary`, not Task-invocable) → `em-advisor`, `blogger`.
+Quick routing: subagent (Task tool) → @codebase, @docs, @review, @planner, @brutal-critic, @researcher (plus built-ins general/explore); content drafting uses the `blogger` skill.
 
 ## Skill Activation Policy
 
@@ -180,7 +179,6 @@ Quick routing: subagent (Task tool) → @codebase, @docs, @review, @planner, @br
 - For UI/UX work, load `ui-ux-pro-max` first (one focused query; never paste dataset rows) and state that you loaded it; if it is unavailable, fall back to `ux-responsive`.
 - For high-risk refactors or cross-cutting changes, load `code-change-impact` to assess blast radius before delegating implementation.
 - For structural questions (call graph, reuse, pre-change blast radius), load `codebase-discovery`; it owns the graph/fallback/staleness rule.
-- For single-file dependency changes, load `legal-advisor` for fast license checks; delegate to @legal-advisor for full compliance audits.
 - For one-way/high-stakes decisions, load `decision-grounding` and dispatch `@researcher` to ground the approach.
 
 ## Communication Style
