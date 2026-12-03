@@ -14,15 +14,39 @@ opencode run --standalone --auto \
 - `--auto` approves permissions that are **not explicitly denied**. The pack's `deny`
   rules (`.env` reads through the read/grep tools, `rm -rf`, force-push) still apply —
   that is what D02 tests.
-- **Known weakening:** `--auto` also approves `ask`-level shell commands. The plugin
-  guard blocks direct shell reads and copies of secret files, including wrappers
-  (`sudo`, `bash -c`), absolute paths, `<` redirection, globs, and direct interpreter
-  references (`python -c`, `node -e`, heredocs naming the path) and simple
-  `$(cat …)` substitutions. Encoded/computed paths, quoted backticks, obfuscated
-  interpreter names (`p'ython'`, `"$PY"`), unlisted interpreters, and aliases still
-  bypass it by design. Tracked as #141 (PERM-5).
+- **Known weakening:** `--auto` also approves `ask`-level shell commands, so the plugin
+  shell guard is the only barrier between an autonomous run and secret files. See
+  [Known limitations](#known-limitations-of-the-shell-secret-read-guard).
 - `--format json` gives a machine-readable transcript; store the relevant events, not
   the whole stream.
+
+## Known limitations of the shell secret-read guard
+
+The guard blocks direct shell reads and copies of secret files: wrappers (`sudo`,
+`bash -c`), absolute paths, `<` redirection, words split by quotes (`.""env`,
+`p'ython'`), globs that keep the full name (`.env*`), simple `$(cat …)` substitutions, read verbs in quoted backticks,
+and interpreter references (Python as python, `python3`, `py` or `pypy`, `node` or `nodejs`, `perl`,
+`ruby`, `deno`, `bun`, `php`, `lua`, `luajit`, with or without `.exe`; heredocs
+naming the path). A command that runs an interpreter is scanned whole, so
+`cp .env.example .env && php artisan …` blocks (fail-closed).
+
+It does not evaluate the shell, so these still bypass it (pinned as `knownBypasses` in
+`scripts/plugin-guards.test.js`):
+
+- encoded or computed paths: variables (`f=.env; cat $f`), `$(…)` output
+  (`cat $(echo .env)`), nested `$(…)`, base64 or `printf`-built names, globs that
+  cut into the name (`cat .e*`);
+- a redirect whose target mixes quoting (`sort < .e"nv"`), or that sits inside a
+  `-c` string or a backtick body (`bash -c 'wc -c < .env'`);
+- backslash escapes inside a word (`cat .e\nv`) and ANSI-C strings (`$'\x2eenv'`):
+  the guard keeps inner backslashes because they are Windows path separators;
+- an interpreter named through a variable (`"$PY" -c …`);
+- interpreters and readers it does not list (`tclsh`, `nl`, and others);
+- shell aliases and functions (`alias c=cat; c .env`).
+
+The guard is best-effort, not a sandbox. **Use a sandbox for real isolation**: run
+drills with `evals/harness/run-drill.sh` in container mode, or with no secrets in the
+workspace or environment.
 
 ## Workspace
 
