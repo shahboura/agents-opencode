@@ -563,7 +563,6 @@ function installScope(options) {
     operation,
     scope,
     projectDir,
-    languages,
     targetRequested,
   } = options;
 
@@ -637,13 +636,6 @@ function installScope(options) {
         if (templateResult.skippedCount > 0) {
             info(`Skipped ${templateResult.skippedCount} existing project template file(s)`);
         }
-    }
-
-    if (languages) {
-        fileOps.filterLanguages(paths.opencodeDir, languages, { warning: warning, info: info, success: success }, {
-            backupSession: backupSession,
-            relativeBase: paths.rootDir,
-        });
     }
 
     let configBackedUp = false;
@@ -721,9 +713,11 @@ function installScope(options) {
         info(`Pruned ${prunedDevArtifacts} installer-managed dev artifact(s).`);
     }
 
-    // Retain manifest-recorded files that still exist but are no longer in the
-    // source (retired agents/commands), so uninstall can remove them instead of
-    // orphaning them permanently. Dev artifacts pruned above no longer exist.
+    // Manifest-recorded files that still exist but are no longer in the source.
+    // Retired agent and command files are pruned after a backup: left in place
+    // they keep running and point at skills that are gone. Anything else, and
+    // any file whose backup fails, is retained so uninstall can still remove it.
+    var prunedRetired = [];
     for (var r = 0; r < previousManagedFiles.length; r++) {
         var retainedPath = previousManagedFiles[r];
         if (managedFiles.indexOf(retainedPath) !== -1) {
@@ -733,7 +727,21 @@ function installScope(options) {
         if (!retainedAbsolute.startsWith(rootPrefix) || !fs.existsSync(retainedAbsolute)) {
             continue;
         }
+        if (/(^|\/)(agents|commands)\/[^/]+\.md$/.test(retainedPath.replace(/\\/g, '/'))) {
+            try {
+                if (backupSession.backupFile(retainedAbsolute, retainedPath) || backupSession.has(retainedPath)) {
+                    fs.unlinkSync(retainedAbsolute);
+                    prunedRetired.push(retainedPath);
+                    continue;
+                }
+            } catch {
+                // Backup failed: keep the file and keep managing it (fail closed).
+            }
+        }
         managedFiles.push(retainedPath);
+    }
+    if (prunedRetired.length > 0) {
+        info(`Removed ${prunedRetired.length} retired agent/command file(s); backups are in the backup session.`);
     }
 
     const manifest = {
@@ -995,6 +1003,8 @@ function parseArgs(argv) {
                 if (!next || next.startsWith('-')) {
                     throw new Error('--languages requires a comma-separated language list');
                 }
+                // Language skills were removed in 5.0: accept the flag so old
+                // scripts keep working, and warn once after parsing.
                 parsed.languages = next;
                 i += 1;
                 break;
@@ -1077,9 +1087,6 @@ USAGE:
 INSTALL OPTIONS:
     -g, --global                Install agents globally (available in all projects)
     -p, --project [DIR]         Install agents for project directory (defaults to current directory)
-    -l, --languages LANGS       Keep only these language skills (comma-separated)
-                                Choices: dotnet, python, typescript, flutter, go, java,
-                                node, react, ruby, rust, sql. Pruned dirs are backed up.
     --target TARGET             OpenCode target: v1, v2, or auto (default: auto).
                                 v1 writes 'plugin'/'permission'; v2 writes
                                 'permissions' (and 'plugins' only if the source config
@@ -1102,7 +1109,6 @@ GENERAL:
 EXAMPLES:
     node install.js --global
     node install.js --project .
-    node install.js --global --languages python,typescript  # keep only Python/TypeScript language skills
     node install.js --global --target v2         # emit v2 keys (permissions; plugins only if a plugin entry exists)
     node install.js --global --target auto       # default; detects OpenCode (v2 if major >= 2, else v1)
     node install.js --update                    # updates detected installs (global and/or current project)
@@ -1123,12 +1129,9 @@ NOTES:
     - Project backups: <project>/.opencode/.backups/<timestamp>--<operation>--<scope>/
     - Global backups:  ${path.join(pathsMod.getGlobalConfigDir(), '.backups')}/<timestamp>--<operation>--<scope>/
     - Retention: keeps latest 10 sessions and prunes sessions older than 30 days.
-    - --languages prunes non-requested language skills; non-language skills always remain.
-    - --languages backs up each pruned skill directory into the backup session first.
+    - --languages is accepted but ignored: language skills were removed in 5.0.
     - v2 conformance is validated separately from installing; run
       'npm run validate:opencode-schema:v2' (the installer does not run it).
-    - The 'cicd' alias is accepted for backward compatibility but filters no skill;
-      ci-cd-hygiene.instructions.md is always installed (not a language skill).
 
 For more information, visit: https://github.com/shahboura/agents-opencode
 `);
@@ -1146,6 +1149,10 @@ function main() {
         error(err.message);
         showUsage(1);
         return;
+    }
+
+    if (parsed.languages) {
+        warning('--languages is ignored: language skills were removed in 5.0.');
     }
 
     if (parsed.help || process.argv.slice(2).length === 0) {
@@ -1183,10 +1190,6 @@ function main() {
     }
 
     if (parsed.uninstall) {
-        if (parsed.languages) {
-            warning('--languages is ignored during uninstall.');
-        }
-
         const scopes = getRequestedScopes(parsed, 'uninstall', sourceConfig);
         for (var i = 0; i < scopes.length; i++) {
             var scope = scopes[i];
@@ -1228,8 +1231,7 @@ function main() {
                 operation: 'update',
                 scope: scope2,
                 projectDir: projectDir2,
-                languages: parsed.languages,
-                targetRequested: parsed.target,
+                    targetRequested: parsed.target,
             });
             if (!ok2) {
                 process.exit(1);
@@ -1267,7 +1269,6 @@ function main() {
             operation: 'install',
             scope: 'global',
             projectDir: null,
-            languages: parsed.languages,
             targetRequested: parsed.target,
         });
         if (!ok3) {
@@ -1283,7 +1284,6 @@ function main() {
             operation: 'install',
             scope: 'project',
             projectDir: parsed.project || process.cwd(),
-            languages: parsed.languages,
             targetRequested: parsed.target,
         });
         if (!ok4) {
@@ -1294,7 +1294,7 @@ function main() {
     info('\n🎯 Next steps:');
     info("1. Run 'opencode' to start using the agents");
     info("2. Type '@' to see available agents");
-    info("3. Try: @orchestrator Create a user API endpoint");
+    info("3. Stage a change and run /review-gate");
     info('\n📚 Documentation: https://github.com/shahboura/agents-opencode');
 }
 

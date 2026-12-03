@@ -15,8 +15,19 @@ review (Tier 2).
 - Which findings block a commit and which are advisory.
 :::
 
-The gate has three entry points: a **plan review** (`@planner`, read-only, before a plan
-is presented; record the verdict or a stated skip reason), a **pre-report review** for
+The gate runs in three places:
+
+- **CI (enforcing):** `templates/ci/review-gate.yml` runs the deterministic checks, then
+  the lenses and a judge on every pull request. Required status checks plus branch
+  protection are what actually stop a merge; see `templates/ci/README.md`.
+- **`/review-gate` (local early warning):** the same lenses on the staged diff, before a
+  commit or PR.
+- **The pre-commit hook (this repo):** a stricter local gate that refuses a commit
+  without a hash-bound pass. Described under [Enforcement](#enforcement).
+
+Within a change it has three entry points: a **plan review** (`@review` with the
+`requirements` lens against `.gate/plan.md`, before a plan is presented; record the
+verdict or a stated skip reason), a **pre-report review** for
 changes that ship to installed users (permissions, agents, skills: run the panel before
 reporting the change as applied), and the **pre-commit gate** below. A plan review that
 still has blocking findings after one revision goes to the user with options; it never
@@ -26,9 +37,7 @@ The pre-report review exists because a permissions or agent change cannot be un-
 later commit: reviewing only at commit means the change is already presented as done, and its
 blast radius (every installed project) went unexamined.
 
-This page is the **canonical full spec**. The orchestrator loads a compact flow
-summary from Pattern 8 in
-`.opencode/instructions/orchestrator-reference.instructions.md`, which points here.
+This page is the **canonical full spec**. `/review-gate` and the CI template follow it.
 
 ## Tier 1 - Automated Harness
 
@@ -45,7 +54,10 @@ classifies as trivial (at most two staged entries, no risk path, no gitlink) -
 typically comment-only or docs-only edits; `site/` docs are non-trivial.
 
 The diff is frozen to a patch file. The canonical freeze is `npm run gate:freeze`, which writes
-the staged snapshot to `.gate/diff.patch` plus `.gate/manifest.json`. A non-trivial diff also
+the staged snapshot to `.gate/diff.patch` plus `.gate/manifest.json`. Lenses read
+`.gate/review.patch` instead: the same diff without deleted files and lockfiles, which carry
+no reviewable logic. Deleted paths go to `.gate/deleted.txt`, so a lens can still check for
+dangling references. A non-trivial diff also
 requires `.gate/plan.md`, written when the plan is approved. The plan must carry acceptance
 criteria and executable checks, and `gate:freeze` hashes it into the manifest:
 
@@ -64,19 +76,20 @@ plan with no matching `- run:` / `- expect:` pairs. `## Acceptance criteria` is 
 same heading. To freeze by hand:
 
 ```bash
-git add -N . && git diff HEAD > .gate/review.patch   # staged + unstaged, new files included
+git add -N . && git diff --diff-filter=d HEAD -- . ':(exclude,glob)**/package-lock.json' > .gate/review.patch
+git diff --name-only --diff-filter=D HEAD > .gate/deleted.txt
 ```
 
 Every lens brief names the patch path it must read; lenses read that file directly, since they
-are not assumed to have shell access. If the named file is missing or empty, `@review` falls
-back to `.gate/diff.patch`, then `.gate/review.patch`, and reads no other source. Then one
+are not assumed to have shell access. If the named file is missing or empty, `@review` returns
+`INSUFFICIENT_DIFF` and reads no other source. Then one
 fresh `@review` subagent runs per lens, concurrently. Each lens receives only the frozen diff,
 the plan, and its lens brief - never the implementation reasoning.
 
 Each lens records hash-bound evidence before the gate can pass:
 
 ```bash
-npm run gate:lens -- --name code --verdict PASS --findings 3   # repeat per lens
+npm run gate:lens -- --name code --verdict PASS --findings 3 --script-catchable 1   # repeat per lens
 npm run gate:pass -- --verdict PASS --lenses requirements,code,security
 ```
 
@@ -85,6 +98,10 @@ malformed, or mislabelled evidence, any lens that recorded `FAIL`, and a non-tri
 panel that names a lens with no evidence file — a lens name alone is not a review. The
 pre-commit hook re-applies the same rule through `evaluateMarker`, so a hand-written
 marker must also carry a `stagedHash` per lens.
+
+Each `gate:lens` call also appends one line to `.gate/metrics.jsonl`: lens, verdict,
+findings, script-catchable findings, and tokens when given (`--tokens`). The log
+survives commits. See [Tuning the gate](#tuning-the-gate).
 
 `--lenses` accepts only `requirements`, `code`, `security`, `ux-responsive`,
 `architecture`, and `ponytail`.
@@ -101,10 +118,10 @@ npm run gate:pass -- --verdict PASS --lenses code,security \
 |---|---|---|
 | requirements | features / behavior changes | the plan's `## Acceptance` criteria met; nothing out of scope |
 | code | whenever Tier 2 triggers | logic errors, correctness, maintainability, tests, performance (complexity, N+1, allocations, caching, index use, pooling, async patterns) |
-| security | security surface touched | vulnerabilities, secrets, PII, authn/authz, dependency and license risk (load `security-audit`) |
-| ux-responsive | UI / markup changes | accessibility, responsive logic, input modes, loading/empty/error states (load `ux-responsive`) |
+| security | security surface touched | vulnerabilities, secrets, PII, authn/authz, dependency and license risk; cites scanner output when the brief includes it |
+| ux-responsive | UI / markup changes | accessibility, responsive logic, input modes, loading/empty/error states, against `.opencode/instructions/review/design-review.md` |
 | architecture | a new module, layer, dependency, or abstraction | reuse of an existing capability, boundary and layer fit, responsibility and state placement (Feature Envy, Shotgun Surgery, Divergent Change, Middle Man) |
-| ponytail | the diff adds files, options, or abstractions | Speculative Generality and the deletion test — what the change should delete, inline, or not build |
+| ponytail | the diff adds files, options, or abstractions | Speculative Generality and the deletion test — what the change should delete, inline, or not build; code that re-implements an existing helper, the standard library, or an installed dependency. Never asks to cut validation, error handling, security, or accessibility |
 
 Precondition for the requirements lens: the plan states concrete acceptance criteria
 (`## Acceptance`). `gate:freeze` refuses a non-trivial diff whose plan has none, so the
@@ -114,12 +131,13 @@ not freezable.
 ### Triage and decision panel
 
 1. Classify each finding: critical / high / medium / low. Dedupe across lenses by
-   `file:line` + finding. Lens-reported severity is authoritative - the orchestrator
-   may escalate but never downgrade it.
+   `file:line` + finding. A `judge` pass of `@review` does the merge and returns one
+   outcome: approve, approve-with-comments, or changes-requested. Lens-reported severity
+   is authoritative - the judge and the author may escalate but never downgrade it.
 2. Apply objective, low-risk findings directly (style, minor perf, clarity).
 3. Declined **blocking** findings (critical, or any security / data-loss /
    requirement-miss at any severity) go to a **user decision panel** - the
-   orchestrator has no veto over them, and dedupe must never drop a security/data-loss tag.
+   author has no veto over them, and dedupe must never drop a security/data-loss tag.
 4. Declined non-critical findings go to a rationale table for the user.
 
 **A finding that would remove something the plan requires must cite it.** The
@@ -138,7 +156,7 @@ Decision panel - declined blocking findings (commit blocked):
 
 | ID | Lens | Finding (reviewer) | Location | Why declined | Decision |
 |----|------|--------------------|----------|--------------|----------|
-| C1 | security | [verbatim] | file:line | [orchestrator rationale] | [ ] Apply [ ] Accept risk [ ] Defer |
+| C1 | security | [verbatim] | file:line | [author rationale] | [ ] Apply [ ] Accept risk [ ] Defer |
 
 Rationale table - declined non-critical findings:
 
@@ -159,8 +177,6 @@ Rationale table - declined non-critical findings:
   re-dispatch the affected lens (it counts against the dispatch budget). Never accept either as PASS.
 - Background lens runs must be collected and triaged before the next user turn - never leave
   a review in flight across a handoff.
-- Gate cycles are a sub-loop inside the outer execution loop and do not multiply the
-  5-cycle or Pattern 5 budgets.
 - The gate runs **once per push** (or per tracked-branch commit), not once per implementation chunk.
 - A WIP commit may be used **only** to freeze the snapshot; after findings, amend/fixup or
   add a follow-up fix commit before pushing - never push an ungated commit.
@@ -197,6 +213,16 @@ or under `## Plan review` in `.gate/plan.md`.
 - **Concurrent-lens drift** - all lenses share one frozen snapshot; restart if it changes.
 - **Committed before gating** - treat branch-tip vs base as the frozen snapshot and
   remediate via amend/fixup before pushing.
+
+## Tuning the gate
+
+Every lens report ends with `findings: <n>, script-catchable: <n>`, and `gate:lens` logs
+both to `.gate/metrics.jsonl`. Read it as cost and value per lens:
+
+- A lens whose findings are mostly script-catchable should hand that check to a linter,
+  test, or scanner in the CI template, and add the pattern to its do-not-flag list.
+- A lens that rarely finds anything on a kind of change should stop running on it.
+- A delta re-review only needs the lenses whose findings were fixed.
 
 ## Enforcement
 

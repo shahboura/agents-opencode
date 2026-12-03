@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { LANGUAGE_MAP, LANGUAGE_SKILL_DIRS, NON_LANGUAGE_SKILLS, filterLanguages, isUnsafeBackupKey, pruneRemovedSkills } = require('./lib/file-ops.js');
+const { isUnsafeBackupKey, pruneRemovedSkills } = require('./lib/file-ops.js');
 const configMutator = require('./lib/config-mutator.js');
 const opencodeTarget = require('./lib/opencode-target.js');
 
@@ -25,32 +25,6 @@ function listSkillDirs(dirPath) {
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
-}
-
-// Assert the full language partition produced by a --languages run: exactly the
-// requested language dirs remain, every non-language dir is kept, and every
-// non-requested language dir is gone.
-function assertLanguagePartition(projectDir, requestedLanguages) {
-  const skillsDir = path.join(projectDir, '.opencode', 'skills');
-  const present = new Set(listSkillDirs(skillsDir));
-  const requestedDirs = new Set(requestedLanguages.map((lang) => LANGUAGE_MAP[lang]));
-
-  for (const dir of NON_LANGUAGE_SKILLS) {
-    assert(present.has(dir), `Non-language skill '${dir}' must be kept`);
-  }
-  for (const dir of LANGUAGE_SKILL_DIRS) {
-    if (requestedDirs.has(dir)) {
-      assert(present.has(dir), `Requested language skill '${dir}' must remain`);
-    } else {
-      assert(!present.has(dir), `Non-requested language skill '${dir}' must be removed`);
-    }
-  }
-  for (const dir of present) {
-    assert(
-      LANGUAGE_SKILL_DIRS.has(dir) || NON_LANGUAGE_SKILLS.has(dir),
-      `Unexpected skill directory after filter: '${dir}'`
-    );
-  }
 }
 
 function runInstaller(args, options = {}) {
@@ -312,102 +286,16 @@ function testUninstallRevertsLegacyInstallerPluginEntry(tmpRoot) {
   assert(plugins.includes('my-own-plugin'), 'User plugin entry should remain after legacy uninstall');
 }
 
-function testSkillClassificationCoversShippedSkills() {
-  // C1: derive the expectation from the filesystem so adding a skill directory
-  // without classifying it fails CI instead of silently breaking --languages.
-  const dirs = listSkillDirs(shippedSkillsDir);
-  assert(dirs.length > 0, 'Shipped skills directory should contain skill directories');
-
-  for (const dir of dirs) {
-    const inLanguage = LANGUAGE_SKILL_DIRS.has(dir);
-    const inNonLanguage = NON_LANGUAGE_SKILLS.has(dir);
-    assert(
-      inLanguage !== inNonLanguage,
-      `Skill '${dir}' must be classified by exactly one of LANGUAGE_SKILL_DIRS or ` +
-      `NON_LANGUAGE_SKILLS (language=${inLanguage}, nonLanguage=${inNonLanguage})`
-    );
-  }
-  for (const dir of LANGUAGE_SKILL_DIRS) {
-    assert(dirs.includes(dir), `LANGUAGE_SKILL_DIRS entry '${dir}' has no matching skill directory`);
-  }
-  for (const dir of NON_LANGUAGE_SKILLS) {
-    assert(dirs.includes(dir), `NON_LANGUAGE_SKILLS entry '${dir}' has no matching skill directory`);
-  }
-}
-
-function testLanguagesFilterFullPartition(tmpRoot) {
-  const single = path.join(tmpRoot, 'language-single');
-  createDir(single);
-  runInstaller(['--project', '.', '--languages', 'python'], { cwd: single });
-  assertLanguagePartition(single, ['python']);
-  assert(fs.existsSync(path.join(single, '.opencode', 'instructions', 'ci-cd-hygiene.instructions.md')), 'Always-installed instruction should remain');
-  assert(fs.existsSync(path.join(single, 'opencode.json')), 'Language-filtered install should still complete cleanly');
-
-  const multi = path.join(tmpRoot, 'language-multi');
-  createDir(multi);
-  runInstaller(['--project', '.', '--languages', 'python,typescript'], { cwd: multi });
-  assertLanguagePartition(multi, ['python', 'typescript']);
-}
-
-function testLanguagesFilterCicdAlias(tmpRoot) {
-  const aliasOnly = path.join(tmpRoot, 'language-cicd-only');
-  createDir(aliasOnly);
-  runInstaller(['--project', '.', '--languages', 'cicd'], { cwd: aliasOnly });
-
-  const skillsDir = path.join(aliasOnly, '.opencode', 'skills');
-  for (const dir of LANGUAGE_SKILL_DIRS) {
-    assert(fs.existsSync(path.join(skillsDir, dir, 'SKILL.md')), `cicd alias should keep all language skills; missing '${dir}'`);
-  }
-  for (const dir of NON_LANGUAGE_SKILLS) {
-    assert(fs.existsSync(path.join(skillsDir, dir, 'SKILL.md')), `cicd alias should keep non-language skill '${dir}'`);
-  }
-  assert(fs.existsSync(path.join(aliasOnly, '.opencode', 'instructions', 'ci-cd-hygiene.instructions.md')), 'ci-cd-hygiene instruction should remain for the cicd alias');
-
-  // Mixing the alias with a real language still filters to that language.
-  const mixed = path.join(tmpRoot, 'language-cicd-mixed');
-  createDir(mixed);
-  runInstaller(['--project', '.', '--languages', 'cicd,python'], { cwd: mixed });
-  assertLanguagePartition(mixed, ['python']);
-}
-
-function testLanguagesFilterIdempotent(tmpRoot) {
-  const projectDir = path.join(tmpRoot, 'language-idempotent');
+// --languages is a no-op since 5.0: it warns and installs every skill.
+function testLanguagesFlagIsIgnored(tmpRoot) {
+  const projectDir = path.join(tmpRoot, 'languages-ignored');
   createDir(projectDir);
-
-  runInstaller(['--project', '.', '--languages', 'python'], { cwd: projectDir });
-  const first = listSkillDirs(path.join(projectDir, '.opencode', 'skills'));
-
-  runInstaller(['--project', '.', '--languages', 'python'], { cwd: projectDir });
-  const second = listSkillDirs(path.join(projectDir, '.opencode', 'skills'));
-
-  assert(JSON.stringify(first) === JSON.stringify(second), 'Re-running --languages must be idempotent');
-  assertLanguagePartition(projectDir, ['python']);
+  const output = runInstaller(['--project', '.', '--languages', 'python'], { cwd: projectDir });
+  assert(/--languages is ignored/.test(output), 'Installer should warn that --languages is ignored');
+  const installed = listSkillDirs(path.join(projectDir, '.opencode', 'skills'));
+  const shipped = listSkillDirs(shippedSkillsDir);
+  assert(JSON.stringify(installed) === JSON.stringify(shipped), 'Every shipped skill should be installed');
 }
-
-function testLanguagesFilterBacksUpPrunedSkills(tmpRoot) {
-  const projectDir = path.join(tmpRoot, 'language-backup');
-  createDir(projectDir);
-  runInstaller(['--project', '.', '--languages', 'python'], { cwd: projectDir });
-
-  const sessions = listProjectBackupSessions(projectDir);
-  assert(sessions.length >= 1, 'Pruning skills should create a backup session');
-  const latestSession = sessions[sessions.length - 1];
-  assert(hasBackedUpFile(latestSession, path.join('.opencode', 'skills', 'rust', 'SKILL.md')), 'Pruned language skill file should be backed up before deletion');
-  assert(!fs.existsSync(path.join(projectDir, '.opencode', 'skills', 'rust')), 'Pruned language skill directory should be removed');
-}
-
-function testLanguagesFilterUnknownKeepsAllSkills(tmpRoot) {
-  const projectDir = path.join(tmpRoot, 'language-filter-unknown');
-  createDir(projectDir);
-
-  runInstaller(['--project', '.', '--languages', 'klingon'], { cwd: projectDir });
-
-  const skillsDir = path.join(projectDir, '.opencode', 'skills');
-  assert(fs.existsSync(path.join(skillsDir, 'python', 'SKILL.md')), 'Unknown language should keep all skills');
-  assert(fs.existsSync(path.join(skillsDir, 'rust', 'SKILL.md')), 'Unknown language should keep all skills');
-}
-
-// --- Workstream A Phase 2: dual-target (v1/v2) config emission ---
 
 function testDualTargetConfig(tmpRoot) {
   const v2Dir = path.join(tmpRoot, 'target-v2');
@@ -785,7 +673,8 @@ function testUpdateRetainsOrphanedManagedFiles(tmpRoot) {
   const dir = path.join(tmpRoot, 'update-retains-orphan');
   createDir(dir);
   const manifestPath = path.join(dir, '.opencode', '.agents-opencode-manifest.json');
-  const orphanRelative = path.join('.opencode', 'agents', 'retired-agent.md');
+  // Retired agents and commands are pruned on update; other retired files are kept for uninstall.
+  const orphanRelative = path.join('.opencode', 'instructions', 'retired.instructions.md');
   const orphanAbsolute = path.join(dir, orphanRelative);
 
   runInstaller(['--project', '.'], { cwd: dir });
@@ -1012,138 +901,108 @@ function createMockBackupSession(options = {}) {
   };
 }
 
-function testFilterLanguagesReportsCleanSuccess(tmpRoot) {
-  const installDir = path.join(tmpRoot, 'filter-success');
-  createSkillsTree(installDir, ['python', 'rust', 'adr']);
-  const { logs, logFns } = createLogCapture();
-  const session = createMockBackupSession();
-
-  const result = filterLanguages(installDir, 'python', logFns, {
-    backupSession: session,
-    relativeBase: installDir,
-  });
-
-  assert(JSON.stringify(result.removed) === JSON.stringify(['rust']), `Expected only rust removed, got ${JSON.stringify(result.removed)}`);
-  assert(result.failed.length === 0, 'Clean success should report no failures');
-  assert(result.skipped.length === 0, 'Clean success should report no skips');
-  assert(!fs.existsSync(path.join(installDir, 'skills', 'rust')), 'Backed-up dir should be removed');
-  assert(fs.existsSync(path.join(installDir, 'skills', 'python')), 'Requested language dir should remain');
-  assert(fs.existsSync(path.join(installDir, 'skills', 'adr')), 'Non-language dir should remain');
-  assert(session.backedUp.includes(path.join('skills', 'rust', 'SKILL.md')), 'Pruned file should be backed up');
-  assert(logs.success.some((message) => message.includes('Applied language filter')), 'Clean success should log success');
-  assert(!logs.warning.some((message) => message.includes('not removed')), 'Clean success should not warn');
+// Pruning a retired skill deletes nothing unless its backup is complete.
+function retiredSkillFixture(tmpRoot, name) {
+  const installDir = path.join(tmpRoot, name);
+  createSkillsTree(installDir, ['alignment', 'retired']);
+  const manifest = { managedFiles: ['skills/alignment/SKILL.md', 'skills/retired/SKILL.md'] };
+  return { installDir, manifest };
 }
 
-function testFilterLanguagesFailsClosedOnIncompleteBackup(tmpRoot) {
-  const installDir = path.join(tmpRoot, 'filter-failure');
-  createSkillsTree(installDir, ['python', 'rust', 'adr']);
+function testPruneRemovedSkillsFailsClosedOnIncompleteBackup(tmpRoot) {
+  const { installDir, manifest } = retiredSkillFixture(tmpRoot, 'prune-failure');
   const { logs, logFns } = createLogCapture();
-  const session = createMockBackupSession({ failPaths: [path.join('skills', 'rust', 'SKILL.md')] });
+  const session = createMockBackupSession({ failPaths: [path.join('skills', 'retired', 'SKILL.md')] });
 
-  const result = filterLanguages(installDir, 'python', logFns, {
+  const result = pruneRemovedSkills(['alignment'], installDir, manifest, logFns, {
     backupSession: session,
     relativeBase: installDir,
   });
 
   assert(result.removed.length === 0, 'Incomplete backup must not remove anything');
-  assert(result.failed.includes('rust'), 'Dir with a backup failure should be recorded');
-  assert(fs.existsSync(path.join(installDir, 'skills', 'rust')), 'Dir with incomplete backup must be kept');
-  assert(!logs.success.some((message) => message.includes('Applied language filter')), 'No success log when backup is incomplete');
-  assert(logs.warning.some((message) => message.includes('Not removing rust')), 'Warning should name the skipped dir');
+  assert(result.failed.includes('retired'), 'Dir with a backup failure should be recorded');
+  assert(fs.existsSync(path.join(installDir, 'skills', 'retired')), 'Dir with incomplete backup must be kept');
   assert(logs.warning.some((message) => message.includes('backup incomplete')), 'Warning should explain the incomplete backup');
 }
 
-function testFilterLanguagesFailsClosedWithoutBackupSession(tmpRoot) {
-  const installDir = path.join(tmpRoot, 'filter-no-session');
-  createSkillsTree(installDir, ['python', 'rust']);
+function testPruneRemovedSkillsFailsClosedWithoutBackupSession(tmpRoot) {
+  const { installDir, manifest } = retiredSkillFixture(tmpRoot, 'prune-no-session');
   const { logs, logFns } = createLogCapture();
 
-  const result = filterLanguages(installDir, 'python', logFns, {});
+  const result = pruneRemovedSkills(['alignment'], installDir, manifest, logFns, {});
 
   assert(result.removed.length === 0, 'No backup session must not remove anything');
-  assert(result.failed.includes('rust'), 'No session should record the dir as not removed');
-  assert(fs.existsSync(path.join(installDir, 'skills', 'rust')), 'No session must keep the dir');
-  assert(!logs.success.some((message) => message.includes('Applied language filter')), 'No success log without a session');
+  assert(fs.existsSync(path.join(installDir, 'skills', 'retired')), 'No session must keep the dir');
   assert(logs.warning.some((message) => message.includes('no backup session')), 'Warning should explain the missing session');
 }
 
-function testFilterLanguagesRecordsSkippedSymlink(tmpRoot) {
-  const installDir = path.join(tmpRoot, 'filter-symlink');
-  createSkillsTree(installDir, ['python']);
+function testPruneRemovedSkillsRecordsSkippedSymlink(tmpRoot) {
+  const { installDir, manifest } = retiredSkillFixture(tmpRoot, 'prune-symlink');
   const skillsDir = path.join(installDir, 'skills');
-  const targetDir = path.join(tmpRoot, 'symlink-target');
+  fs.rmSync(path.join(skillsDir, 'retired'), { recursive: true, force: true });
+  const targetDir = path.join(tmpRoot, 'prune-symlink-target');
   createDir(targetDir);
-
-  let linked = false;
   try {
-    fs.symlinkSync(targetDir, path.join(skillsDir, 'rust'), 'junction');
-    linked = true;
+    fs.symlinkSync(targetDir, path.join(skillsDir, 'retired'), 'junction');
   } catch {
-    // Symlink creation can require elevation; the rest of the suite still runs.
-  }
-  if (!linked) {
     console.log('  (skipped symlink assertion: cannot create symlink/junction on this platform)');
     return;
   }
-
   const { logs, logFns } = createLogCapture();
-  const session = createMockBackupSession();
-  const result = filterLanguages(installDir, 'python', logFns, {
-    backupSession: session,
+  const result = pruneRemovedSkills(['alignment'], installDir, manifest, logFns, {
+    backupSession: createMockBackupSession(),
     relativeBase: installDir,
   });
-
-  assert(result.skipped.includes('rust'), 'Symlinked language dir should be recorded as skipped');
-  assert(result.removed.length === 0, 'Symlinked language dir should not be removed');
-  assert(!logs.success.some((message) => message.includes('Applied language filter')), 'No success log when a dir is skipped');
+  assert(result.skipped.includes('retired'), 'Symlinked retired dir should be recorded as skipped');
+  assert(result.removed.length === 0, 'Symlinked retired dir should not be removed');
   assert(logs.warning.some((message) => message.includes('symlinked')), 'Warning should mention the symlink skip');
 }
 
-// C-5: a file already captured earlier in the session (dedupe) must still count
-// as a complete backup, so the pruned directory is not falsely kept.
-function testFilterLanguagesDedupeCountsAsCompleteBackup(tmpRoot) {
-  const installDir = path.join(tmpRoot, 'filter-dedupe');
-  createSkillsTree(installDir, ['python', 'rust', 'adr']);
-  const { logs, logFns } = createLogCapture();
-  const session = createMockBackupSession({
-    preseedPaths: [path.join('skills', 'rust', 'SKILL.md')],
-  });
-
-  const result = filterLanguages(installDir, 'python', logFns, {
-    backupSession: session,
-    relativeBase: installDir,
-  });
-
-  assert(result.removed.includes('rust'), 'Deduped backup should count as complete and be removed');
-  assert(result.failed.length === 0, 'Deduped backup should not be reported as a failure');
-  assert(!fs.existsSync(path.join(installDir, 'skills', 'rust')), 'Deduped directory should be pruned');
-  assert(logs.success.some((message) => message.includes('Applied language filter')), 'Dedupe path should log success');
+// C-5 / C3: a file already captured earlier in the session (dedupe) counts as a
+// complete backup, with or without relativeBase, so the directory is pruned.
+function testPruneRemovedSkillsDedupeCountsAsCompleteBackup(tmpRoot) {
+  for (const withBase of [true, false]) {
+    const { installDir, manifest } = retiredSkillFixture(tmpRoot, `prune-dedupe-${withBase}`);
+    const skillFile = path.join(installDir, 'skills', 'retired', 'SKILL.md');
+    const key = withBase ? path.join('skills', 'retired', 'SKILL.md') : skillFile;
+    const context = { backupSession: createMockBackupSession({ preseedPaths: [key] }) };
+    if (withBase) context.relativeBase = installDir;
+    const result = pruneRemovedSkills(['alignment'], installDir, manifest, createLogCapture().logFns, context);
+    assert(result.removed.includes('retired'), `Deduped backup should count as complete (relativeBase: ${withBase})`);
+    assert(result.failed.length === 0, `Deduped backup should not be a failure (relativeBase: ${withBase})`);
+  }
 }
 
-// C3: with relativeBase omitted the session derives its own key; the dedupe
-// probe must use that same key so an already-captured file is not mis-counted
-// as a failed backup (which would falsely keep the pruned directory).
-function testFilterLanguagesDedupeWithoutRelativeBase(tmpRoot) {
-  const installDir = path.join(tmpRoot, 'filter-dedupe-nobase');
-  createSkillsTree(installDir, ['python', 'rust', 'adr']);
-  const { logs, logFns } = createLogCapture();
-  const skillFile = path.join(installDir, 'skills', 'rust', 'SKILL.md');
-  // With relativeBase omitted the mock session keys entries by absolute path.
-  const session = createMockBackupSession({ preseedPaths: [skillFile] });
+// Retired agent and command files recorded in the manifest are removed on the
+// next install after a backup; user-created agents are untouched.
+function testUpdatePrunesRetiredAgentsAndCommands(tmpRoot) {
+  const projectDir = path.join(tmpRoot, 'prune-retired-agents');
+  createDir(projectDir);
+  runInstaller(['--project', '.'], { cwd: projectDir });
 
-  const result = filterLanguages(installDir, 'python', logFns, {
-    backupSession: session,
-  });
+  const manifestPath = path.join(projectDir, '.opencode', '.agents-opencode-manifest.json');
+  const manifest = readJson(manifestPath);
+  const retiredAgent = path.join('.opencode', 'agents', 'orchestrator.md');
+  const retiredCommand = path.join('.opencode', 'commands', 'plan-project.md');
+  for (const rel of [retiredAgent, retiredCommand]) {
+    fs.writeFileSync(path.join(projectDir, rel), '# retired\n');
+    manifest.managedFiles.push(rel.split(path.sep).join('/'));
+  }
+  writeJson(manifestPath, manifest);
+  const userAgent = path.join(projectDir, '.opencode', 'agents', 'mine.md');
+  fs.writeFileSync(userAgent, '# user agent\n');
 
-  assert(result.removed.includes('rust'), 'Deduped backup without relativeBase should count as complete');
-  assert(result.failed.length === 0, 'Deduped backup without relativeBase should not be reported as a failure');
-  assert(!fs.existsSync(path.join(installDir, 'skills', 'rust')), 'Deduped directory should be pruned without relativeBase');
-  assert(logs.success.some((message) => message.includes('Applied language filter')), 'Dedupe without relativeBase should log success');
+  runInstaller(['--project', '.'], { cwd: projectDir });
+
+  assert(!fs.existsSync(path.join(projectDir, retiredAgent)), 'Retired agent recorded in the manifest should be removed');
+  assert(!fs.existsSync(path.join(projectDir, retiredCommand)), 'Retired command recorded in the manifest should be removed');
+  assert(fs.existsSync(userAgent), 'User-created agent must be untouched');
+  const sessions = listProjectBackupSessions(projectDir);
+  assert(hasBackedUpFile(sessions[sessions.length - 1], retiredAgent), 'Retired agent should be backed up before removal');
+  const after = readJson(manifestPath).managedFiles;
+  assert(!after.includes(retiredAgent.split(path.sep).join('/')), 'Removed retired agent should leave the manifest');
 }
 
-// G1: skills retired from the package are pruned on the next install, but only
-// when the previous manifest recorded them; user-created and fresh-install
-// directories are never touched.
 function testPruneRemovedSkillsOnUpgrade(tmpRoot) {
   const projectDir = path.join(tmpRoot, 'prune-upgrade');
   createDir(projectDir);
@@ -1165,7 +1024,7 @@ function testPruneRemovedSkillsOnUpgrade(tmpRoot) {
 
   assert(!fs.existsSync(path.join(skillsDir, 'legacy-skill')), 'Retired skill recorded in the manifest should be pruned');
   assert(fs.existsSync(path.join(skillsDir, 'user-created', 'SKILL.md')), 'User-created skill must be untouched');
-  assert(fs.existsSync(path.join(skillsDir, 'adr', 'SKILL.md')), 'Still-shipped skill must be kept');
+  assert(fs.existsSync(path.join(skillsDir, 'alignment', 'SKILL.md')), 'Still-shipped skill must be kept');
   const sessions = listProjectBackupSessions(projectDir);
   assert(sessions.length >= 1, 'Pruning a retired skill should create a backup session');
   assert(
@@ -1334,18 +1193,12 @@ function main() {
     testGlobalSymlinkedLegacyIsNotASplit(tmpRoot);
     testGlobalSymlinkedLegacyElsewhereWarnsSafely(tmpRoot);
     testCleanXdgInstallHasNoWarning(tmpRoot);
-    testSkillClassificationCoversShippedSkills();
-    testLanguagesFilterFullPartition(tmpRoot);
-    testLanguagesFilterCicdAlias(tmpRoot);
-    testLanguagesFilterIdempotent(tmpRoot);
-    testLanguagesFilterBacksUpPrunedSkills(tmpRoot);
-    testLanguagesFilterUnknownKeepsAllSkills(tmpRoot);
-    testFilterLanguagesReportsCleanSuccess(tmpRoot);
-    testFilterLanguagesFailsClosedOnIncompleteBackup(tmpRoot);
-    testFilterLanguagesFailsClosedWithoutBackupSession(tmpRoot);
-    testFilterLanguagesRecordsSkippedSymlink(tmpRoot);
-    testFilterLanguagesDedupeCountsAsCompleteBackup(tmpRoot);
-    testFilterLanguagesDedupeWithoutRelativeBase(tmpRoot);
+    testLanguagesFlagIsIgnored(tmpRoot);
+    testPruneRemovedSkillsFailsClosedOnIncompleteBackup(tmpRoot);
+    testPruneRemovedSkillsFailsClosedWithoutBackupSession(tmpRoot);
+    testPruneRemovedSkillsRecordsSkippedSymlink(tmpRoot);
+    testPruneRemovedSkillsDedupeCountsAsCompleteBackup(tmpRoot);
+    testUpdatePrunesRetiredAgentsAndCommands(tmpRoot);
     testPruneRemovedSkillsOnUpgrade(tmpRoot);
     testIsUnsafeBackupKeyRejectsEscapes();
     testGlobalAndProjectLifecycle(tmpRoot);

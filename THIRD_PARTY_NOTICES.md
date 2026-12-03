@@ -157,10 +157,3 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 - `code-change-impact` adapts the methodology of
   [mghareeb/code-change-impact](https://github.com/mghareeb/code-change-impact)
   (MIT). Its attribution is recorded in the skill's `metadata.author`.
-
-## Referenced (not bundled)
-
-- **UI UX Pro Max** (<https://github.com/nextlevelbuilder/ui-ux-pro-max-skill>,
-  MIT) is an optional, externally installed skill. This project does not
-  vendor its code or data; `ux-responsive` only documents how to delegate to
-  it when the user installs it.

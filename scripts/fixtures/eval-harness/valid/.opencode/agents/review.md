@@ -4,6 +4,7 @@ mode: subagent
 permission:
   "*": "deny"
   edit: "deny"
+  bash: "deny"
   read: "allow"
   skill:
     "*": "deny"
@@ -12,4 +13,4 @@ permission:
     "*": "deny"
 ---
 
-Verification gate: return pass / pass-with-conditions / fail.
+Read-only reviewer. One lens at a time; each lens lists what to flag and what to do not flag. A judge pass merges the reports.

@@ -9,9 +9,7 @@ The Agent Eval Harness adds deterministic contract checks on top of structural v
 
 It verifies behavior-critical metadata and instruction markers for:
 
-- Planner read-only posture
-- Orchestrator plan-first and loop protocol markers
-- Review verification-gate markers
+- Review agent read-only posture (deny by default, no edit, no shell) and lens markers
 - Command routing/frontmatter/argument consistency
 - Permission skill/task invariants
 

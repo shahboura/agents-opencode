@@ -159,9 +159,8 @@ behavior (never the mock), and keep test-only code in test utilities.
 Found a bug? Write a failing test that reproduces it first, then follow the
 cycle — the test proves the fix and prevents regression. Security findings need
 a regression test too: reproduce the flaw as a failing test before fixing it.
-See `systematic-debugging` for the investigation discipline. Structural cleanups
-belong to the `refactoring` skill — do them in the REFACTOR step with the
-tests green.
+See `systematic-debugging` for the investigation discipline. Do structural cleanups
+in the REFACTOR step, with the tests green.
 
 ## Final rule
 

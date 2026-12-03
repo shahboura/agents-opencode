@@ -30,6 +30,7 @@ const {
   analyzePermission, permissionKeys, permissionChildBlock, parseMapEntries,
 } = require('./lib/opencode-schema');
 const opencodeTarget = require('./lib/opencode-target.js');
+const { BUILTIN_COMMAND_AGENTS } = require('./lib/builtin-agents');
 
 const colors = {
   red: '\x1b[31m',
@@ -213,7 +214,7 @@ function validateCommands(agentNames) {
     if (subtask !== null) v2Gaps.push(`${label}: 'subtask' is a deprecated alias in v2 — use 'subagent'`);
 
     const agent = field(frontmatter, 'agent');
-    if (agent && agentNames.size > 0 && !agentNames.has(agent)) {
+    if (agent && agentNames.size > 0 && !agentNames.has(agent) && !BUILTIN_COMMAND_AGENTS.has(agent)) {
       errors.push(`${label}: unknown agent '${agent}'`);
     }
   }

@@ -37,8 +37,8 @@ Install the OpenCode agents pack in this session's project.
 | --- | --- | --- |
 | Environment | `node --version`, `npm --version`, `opencode --version` | The prerequisites on [Getting Started](/getting-started/) are actually present |
 | Install | `npx agents-opencode --project .` | Writes `.opencode/` in the current project |
-| Verify | `ls .opencode/agents`, `ls .opencode/skills`, `ls .opencode/commands` | 10 agents, 28 skills, 18 commands landed |
-| Smoke test | `/init` then `@orchestrator <task>` | The orchestrator loads and plans |
+| Verify | `ls .opencode/agents`, `ls .opencode/skills`, `ls .opencode/commands` | 4 agents, 10 skills, 7 commands landed |
+| Smoke test | stage a change, then `/review-gate` | The review lenses load and report |
 
 ## Scope: Project or Global
 
@@ -47,31 +47,27 @@ Install the OpenCode agents pack in this session's project.
 - `--global` writes into your user config and is shared by every project. Ask for it
   explicitly; it is the one step here that is hard to undo blindly.
 
-Pruning works the same way as a manual install — `--languages python,typescript` keeps only
-those language skills. Non-language skills always remain, and skills still load on demand. A pruned install
-reports fewer than 28 skills — 28 is the default full install.
-
 ## Verify It Worked
 
 ```bash
-# 10 agents
+# 4 agents
 ls .opencode/agents | wc -l
 
-# 28 skills
+# 10 skills
 ls .opencode/skills | wc -l
 
-# 18 slash commands
+# 7 slash commands
 ls .opencode/commands/*.md | grep -v README | wc -l
 ```
 
-Then start a session and confirm the orchestrator is reachable:
+Then stage a small change and run the gate:
 
 ```txt title="TUI"
-/init
-@orchestrator Build a user authentication API with JWT tokens
+/review-gate
 ```
 
-A healthy install replies with a plan and a task breakdown before touching any file.
+A healthy install freezes the diff, runs the checks, and returns one report per lens plus
+the judge's outcome. It never edits files or commits.
 
 ## Guardrails Worth Stating in the Prompt
 

@@ -12,14 +12,11 @@ Install the agents-opencode skill pack for Claude Code.
 /plugin install agents-opencode@shahboura
 ```
 
-28 on-demand skills covering:
+10 on-demand skills covering:
 
-- **Languages:** .NET, Python, TypeScript, Go, Java, Rust, Ruby, Flutter, React/Next.js, Node.js, SQL
-- **Quality:** code review, security audit, refactoring, impact analysis, decision grounding, codebase discovery
-- **Discipline:** systematic debugging, test-driven development, verification before completion
-- **Documentation:** API docs, ADRs, README generation
-- **Content:** blogging, content critique, career content
-- **Leadership:** engineering management, legal compliance
+- **Specify:** alignment, decision grounding, code-change impact
+- **Discipline:** systematic debugging, test-driven development, verification before completion, writing for agents
+- **Content:** blogging, career writing, content critique
 
 Skills load on demand — no context cost until invoked.
 
