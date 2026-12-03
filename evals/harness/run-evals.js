@@ -4,6 +4,13 @@
 const fs = require('fs');
 const path = require('path');
 const { BUILTIN_COMMAND_AGENTS } = require('../../scripts/lib/builtin-agents');
+const {
+  splitFrontmatter,
+  field,
+  analyzePermission,
+  permissionChildBlock,
+  parseMapEntries,
+} = require('../../scripts/lib/opencode-schema');
 
 const RULES = {
   REVIEW_READ_ONLY: 'review-read-only',
@@ -83,77 +90,37 @@ function readMarkdownRecords(dirPath, { excludeReadme = false } = {}) {
     });
 }
 
-function splitFrontmatter(content) {
-  const match = content.match(/^---\s*\n([\s\S]+?)\n---\s*\n?([\s\S]*)$/);
-  if (!match) {
-    return {
-      frontmatter: null,
-      body: content,
-    };
-  }
-
-  return {
-    frontmatter: match[1],
-    body: match[2],
-  };
+function extractField(frontmatter, name) {
+  return frontmatter ? field(frontmatter, name) || null : null;
 }
 
-function extractField(frontmatter, field) {
-  if (!frontmatter) {
-    return null;
+// Permission map for one agent, read with the validators' parser. A missing,
+// inline (`permission: {}`) or duplicate block is reported and yields an empty
+// map, so every invariant below fails closed instead of reading partial data.
+function permissionOf(issues, ruleId, record) {
+  const analysis = record.frontmatter ? analyzePermission(record.frontmatter) : { present: false };
+  let problem = null;
+  if (!record.frontmatter) problem = 'frontmatter is missing or malformed';
+  else if (!analysis.present) problem = 'permission block is missing';
+  else if (analysis.inline) problem = "'permission' must be a block mapping, not an inline value";
+  else if (analysis.duplicate) problem = "duplicate 'permission' block";
+  if (problem) {
+    addIssue(issues, ruleId, record.relativePath, `${problem} (fail-closed)`);
+    return { block: '', map: new Map() };
   }
-  const match = frontmatter.match(new RegExp(`^(?!\\s*#)\\s*${field}\\s*:\\s*(.+)$`, 'm'));
-  return match ? match[1].trim().replace(/^"|"$/g, '') : null;
+  return { block: analysis.block, map: parseMapEntries(analysis.block) };
 }
 
-function extractPermissionBlock(frontmatter) {
-  if (!frontmatter) {
-    return null;
+// A nested permission map (`skill:` / `task:`), or null when absent. An inline
+// or duplicate child is reported and read as an empty map (fail closed).
+function permissionChildMap(issues, ruleId, record, block, key) {
+  const child = permissionChildBlock(block, key);
+  if (!child) return null;
+  if (child.inline || child.duplicate) {
+    addIssue(issues, ruleId, record.relativePath, `permission.${key} must be a single block mapping (fail-closed)`);
+    return new Map();
   }
-  const match = frontmatter.match(/^permission\s*:\s*\n([\s\S]*?)(?=^\S|(?![\s\S]))/m);
-  return match ? match[1] : null;
-}
-
-function extractNestedBlock(block, key) {
-  if (!block) {
-    return null;
-  }
-  const match = block.match(new RegExp(`^([ \\t]{2,})${key}\\s*:\\s*\\n([\\s\\S]*?)(?=^\\1\\S|(?![\\s\\S]))`, 'm'));
-  if (!match) {
-    return null;
-  }
-
-  const parentIndent = match[1].length;
-  const body = match[2];
-  // Indent from the first real child line so 4-space (or wider) YAML nests work.
-  const firstChild = body.split(/\r?\n/).find((line) => line.trim() && !/^\s*#/.test(line));
-  const indent = firstChild ? firstChild.match(/^[ \t]*/)[0].length : parentIndent + 2;
-  return { body, indent };
-}
-
-function parseMapEntries(block, indent = 2) {
-  const map = new Map();
-  if (!block) {
-    return map;
-  }
-
-  const lines = block.split('\n');
-  for (const line of lines) {
-    if (!line.trim() || /^\s*#/.test(line)) {
-      continue;
-    }
-
-    const match = line.match(new RegExp(`^\\s{${indent}}(?!\\s)([^:]+):\\s*(.+)\\s*$`));
-    if (!match) {
-      continue;
-    }
-
-    const key = match[1].trim().replace(/^"|"$/g, '').replace(/^'|'$/g, '');
-    const value = match[2].trim().replace(/^"|"$/g, '').replace(/^'|'$/g, '');
-    map.set(key, value);
-  }
-
-  return map;
+  return parseMapEntries(child.block);
 }
 
 function toPosix(inputPath) {
@@ -220,7 +187,7 @@ function runReviewReadOnlyRule(issues, review, expectedContracts) {
     return;
   }
 
-  const permissionMap = parseMapEntries(extractPermissionBlock(review.frontmatter), 2);
+  const permissionMap = permissionOf(issues, RULES.REVIEW_READ_ONLY, review).map;
   for (const [key, expected] of [['*', 'deny'], ['edit', 'deny'], ['bash', 'deny']]) {
     if (permissionMap.get(key) !== expected) {
       addIssue(issues, RULES.REVIEW_READ_ONLY, review.relativePath, `Review permission "${key}" must be ${expected}`);
@@ -270,16 +237,14 @@ function runPermissionInvariantRule(issues, agents, knownSkills, taskTargets) {
       continue;
     }
 
-    const permissionBlock = extractPermissionBlock(agent.frontmatter);
-    const permissionMap = parseMapEntries(permissionBlock, 2);
+    const { block: permissionBlock, map: permissionMap } = permissionOf(issues, RULES.PERMISSION_INVARIANTS, agent);
 
     if (permissionMap.get('*') !== 'deny') {
       addIssue(issues, RULES.PERMISSION_INVARIANTS, agent.relativePath, 'permission must include "*": "deny"');
     }
 
-    const skillBlock = extractNestedBlock(permissionBlock, 'skill');
-    if (skillBlock) {
-      const skillMap = parseMapEntries(skillBlock.body, skillBlock.indent);
+    const skillMap = permissionChildMap(issues, RULES.PERMISSION_INVARIANTS, agent, permissionBlock, 'skill');
+    if (skillMap) {
       const skillWildcard = skillMap.get('*');
       if (skillWildcard !== 'deny' && skillWildcard !== 'allow') {
         addIssue(issues, RULES.PERMISSION_INVARIANTS, agent.relativePath, 'permission.skill must include "*": "deny" or "*": "allow"');
@@ -299,9 +264,8 @@ function runPermissionInvariantRule(issues, agents, knownSkills, taskTargets) {
       }
     }
 
-    const taskBlock = extractNestedBlock(permissionBlock, 'task');
-    if (taskBlock) {
-      const taskMap = parseMapEntries(taskBlock.body, taskBlock.indent);
+    const taskMap = permissionChildMap(issues, RULES.PERMISSION_INVARIANTS, agent, permissionBlock, 'task');
+    if (taskMap) {
       if (taskMap.get('*') !== 'deny') {
         addIssue(issues, RULES.PERMISSION_INVARIANTS, agent.relativePath, 'permission.task must include "*": "deny"');
       }

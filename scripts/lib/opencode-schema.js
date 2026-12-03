@@ -50,11 +50,19 @@ const SKILL_NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const SKILL_DESCRIPTION_MAX = 1024;
 const SKILL_NAME_MAX = 64;
 
-// Extracts the frontmatter block (between the first pair of `---` fences).
-// Fences are anchored to line ends so `---foo` is not accepted as a fence.
-function frontmatterOf(content) {
+// Splits a document at the first pair of `---` fences into { frontmatter, body }.
+// Fences are anchored to line ends. A missing or unterminated fence gives
+// `frontmatter: null`; callers fail closed. So does a `---foo` line inside it:
+// some YAML loaders end frontmatter there, so the runtime would not see what
+// follows (e.g. a deny block) while a check reading past it would.
+function splitFrontmatter(content) {
   const match = content.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
-  return match ? match[1] : null;
+  if (!match || /^---/m.test(match[1])) return { frontmatter: null, body: content };
+  return { frontmatter: match[1], body: content.slice(match[0].length) };
+}
+
+function frontmatterOf(content) {
+  return splitFrontmatter(content).frontmatter;
 }
 
 // Returns column-0 keys only (nested/indented keys are excluded), with quotes
@@ -70,9 +78,10 @@ function topLevelKeys(frontmatter) {
   return keys;
 }
 
-// Reads a column-0 field value (comment-guarded). Returns null if absent.
+// Reads a column-0 field value (comment-guarded). Returns null if absent and
+// '' for an empty value; `[ \t]` keeps an empty value from reading the next line.
 function field(frontmatter, name) {
-  const match = frontmatter.match(new RegExp(`^(?!\\s*#)["']?${name}["']?\\s*:\\s*(.*)$`, 'm'));
+  const match = frontmatter.match(new RegExp(`^(?!\\s*#)["']?${name}["']?[ \\t]*:[ \\t]*(.*)$`, 'm'));
   if (!match) return null;
   return match[1].trim().replace(/^"|"$/g, '').replace(/^'|'$/g, '');
 }
@@ -203,7 +212,9 @@ function parseMapEntries(block) {
     const kv = indentMatch[2].match(/^["']?([^\s:#][^:"']*?)["']?\s*:\s*(.*)$/);
     if (!kv) continue;
     const key = kv[1].trim().replace(/^"|"$/g, '').replace(/^'|'$/g, '');
-    const value = kv[2].replace(/(?:^|\s)#.*$/, '').trim().replace(/^"|"$/g, '').replace(/^'|'$/g, '');
+    // A quoted value ends at its closing quote, so `"deny # x"` stays whole.
+    const quoted = kv[2].match(/^\s*(["'])(.*?)\1/);
+    const value = quoted ? quoted[2] : kv[2].replace(/(?:^|\s)#.*$/, '').trim();
     map.set(key, value);
   }
   return map;
@@ -219,6 +230,7 @@ module.exports = {
   SKILL_NAME_RE,
   SKILL_DESCRIPTION_MAX,
   SKILL_NAME_MAX,
+  splitFrontmatter,
   frontmatterOf,
   topLevelKeys,
   field,
