@@ -62,8 +62,8 @@ The flow for each batch of changes is plan → freeze → review → pass → co
 #   ## Checks              -> - run: npm test / - expect: exit 0
 npm run gate:freeze   # freeze the staged diff (.gate/diff.patch + .gate/manifest.json)
 # Tier 1 (`npm run doctor`) and the Tier 2 review lenses run against the frozen diff
-npm run gate:lens -- --name requirements --verdict PASS --findings 0   # repeat per lens
-npm run gate:pass -- --verdict PASS --lenses requirements,code
+npm run gate:lens -- --name security --verdict PASS --findings 0   # repeat per lens
+npm run gate:pass -- --verdict PASS --lenses security,code
 git commit            # pre-commit verifies the pass; post-commit consumes the marker
 ```
 
@@ -91,20 +91,22 @@ Rules that are enforced at the tooling layer:
   `gate:pass` and the pre-commit hook recompute the hash and refuse a plan edited
   after the freeze. Placeholder commands (`true`, `:`, `exit 0`) are rejected.
 - `--lenses` accepts only `requirements`, `code`, `security`, `ux-responsive`,
-  `architecture`, and `ponytail`. A non-trivial diff must include `requirements`, or
-  record why not:
+  `architecture`, and `ponytail`. A non-trivial diff must include the base panel,
+  `security` and `code`. A **large** diff (more than 12 files, more than 600 changed lines, or any binary file) must
+  also include `requirements`, or record why not:
   `--skip-requirements "no behaviour change"` (at least 12 characters; the reason is
-  printed at pass time and at commit time).
+  printed at pass time and at commit time). Small and medium diffs need neither.
 - A **non-trivial plan** must state acceptance criteria: a `## Acceptance` section with
   at least one `-` bullet criterion. `gate:freeze` refuses a plan that has `## Checks` but
   no criteria, so the requirements lens always has a spec to judge against.
 - A **non-trivial panel** must record hash-bound evidence per lens. `gate:pass` refuses
   a recorded lens with no `.gate/lens-<name>.md`, so a lens name is not a review.
-- A **non-trivial diff** must record **at least 2 distinct lenses** in `gate:pass`.
+- A **non-trivial diff** must record `security` and `code` in `gate:pass`.
   Non-trivial means any staged path under `scripts/`, `.opencode/`, `.github/`,
-  `.githooks/`, `site/`, `evals/`, or `adapters/`; the root files `install.js`,
-  `package.json`, `opencode.json`, `AGENTS.md`, `.gitleaks.toml`, `.gitmodules`, or
-  `.npmrc`; any `package-lock.json` at any depth; a staged submodule pointer (gitlink)
+  `.githooks/`, `site/`, `evals/`, `adapters/`, or `templates/ci/`; the root files
+  `install.js`, `package.json`, `opencode.json`, `opencode.jsonc`, `AGENTS.md`,
+  `.gitleaks.toml`, `.gitmodules`, or `.npmrc`; any `package-lock.json`, `yarn.lock`,
+  `pnpm-lock.yaml`, or `.gitattributes` at any depth; a staged submodule pointer (gitlink)
   change — only the pointer appears in the superproject diff, so the content it
   references is not reviewable from it; or more than 2 staged entries.
 - The recorded pass is bound to the frozen snapshot (via its staged hash). The

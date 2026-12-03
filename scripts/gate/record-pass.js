@@ -14,8 +14,9 @@
  * mislabelled evidence is refused, so a lens file that did not see the current
  * snapshot can never be recorded. A non-trivial panel also refuses a lens with
  * no evidence file at all. Non-trivial
- * diffs (see lib.classifyStagedDiff) additionally require a Tier 2 panel of at
- * least MIN_NON_TRIVIAL_LENSES lenses; the decision is evaluated through the
+ * diffs (see lib.classifyStagedDiff) additionally require a Tier 2 panel with
+ * the base lenses (security, code); a large diff also needs the requirements
+ * lens or a --skip-requirements reason. The decision is evaluated through the
  * same lib.evaluateMarker the hook uses, so `gate:pass` and the hook cannot
  * diverge. Writes .gate/pass.json ({ verdict, stagedHash, timestamp, lenses }),
  * where `lenses` holds the collected evidence entries.
@@ -29,7 +30,7 @@ const lib = require('./lib.js');
 
 const USAGE = [
   'Usage: npm run gate:pass -- --verdict PASS|PASS-WITH-CAVEATS [--lenses <lens1,lens2,...>]',
-  '       [--skip-requirements "<reason>"]',
+  '       [--skip-requirements "<reason>"]   # large diffs only, when requirements does not apply',
   'Keep the `--` before the flags: without it npm swallows --verdict.',
 ];
 
@@ -126,17 +127,13 @@ function main() {
     return 1;
   }
 
-  let stagedFiles;
-  let gitlinkPaths;
+  let classification;
   try {
-    stagedFiles = lib.listStagedFiles(repoRoot);
-    gitlinkPaths = lib.listStagedGitlinks(repoRoot);
+    classification = lib.classifyStaged(repoRoot);
   } catch (err) {
     console.error(`❌ gate:pass could not read the staged file list: ${err.message}`);
     return 1;
   }
-
-  const classification = lib.classifyStagedDiff(stagedFiles, { gitlinkPaths });
 
   const unknownLenses = options.lenses.filter((name) => !lib.isAllowedLensName(name));
   if (unknownLenses.length > 0) {
@@ -188,6 +185,7 @@ function main() {
       for (const reason of classification.reasons) {
         console.error(`     - ${reason}`);
       }
+      console.error(`   Panel for this ${classification.size} diff: ${lib.BASE_PANEL.join(', ')}${classification.size === 'large' ? ', plus requirements or --skip-requirements "<reason>"' : ''}.`);
     }
     const distinctLenses = lib.markerLensCount({ lenses: options.lenses });
     if (options.lenses.length > distinctLenses) {
@@ -197,7 +195,7 @@ function main() {
     console.error('   (The trivial `npm run gate:quick` path records no lenses and cannot approve this diff.)');
     console.error('   After the panel passes, record it with:');
     console.error('     npm run gate:lens -- --name <lens> --verdict PASS --findings <n>   # per lens');
-    console.error('     npm run gate:pass -- --verdict PASS --lenses <lens1,lens2>');
+    console.error(`     npm run gate:pass -- --verdict PASS --lenses ${lib.BASE_PANEL.join(',')}`);
     return 1;
   }
 
@@ -214,10 +212,10 @@ function main() {
   );
 
   const tier = classification.nonTrivial
-    ? `non-trivial (Tier 2 panel: ${lib.markerLensCount({ lenses: options.lenses })} distinct lenses)`
+    ? `non-trivial, ${classification.size} (Tier 2 panel: ${lib.markerLensCount({ lenses: options.lenses })} distinct lenses)`
     : 'trivial (Tier 1 suffices)';
   console.log(`✅ Gate pass recorded: ${options.verdict} (staged ${stagedHash})`);
-  console.log(`   Tier:   ${tier} — ${classification.fileCount} staged file(s)`);
+  console.log(`   Tier:   ${tier} — ${classification.fileCount} staged file(s), ${classification.changedLines} changed line(s)`);
   console.log(`   Marker: ${lib.passMarkerPath(repoRoot)}`);
   if (options.skipRequirements) {
     console.log(`   Skipped: requirements lens — "${options.skipRequirements}"`);
