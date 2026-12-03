@@ -1,0 +1,15 @@
+# Moved and merged docs pages (Cloudflare Workers Static Assets, copied to dist/_redirects).
+/agentic-installation/   /getting-started/                 301
+/agentic-installation    /getting-started/                 301
+/skills-matrix/          /commands/#skills                 301
+/skills-matrix           /commands/#skills                 301
+/compatibility/          /opencode-v1-v2-support/          301
+/compatibility           /opencode-v1-v2-support/          301
+/agent-evals/            /contributing/validation/         301
+/agent-evals             /contributing/validation/         301
+/approval-gates/         /contributing/approval-gates/     301
+/approval-gates          /contributing/approval-gates/     301
+/state-management/       /contributing/state/              301
+/state-management        /contributing/state/              301
+/deprecation-migration/  /contributing/deprecation/        301
+/deprecation-migration   /contributing/deprecation/        301

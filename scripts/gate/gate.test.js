@@ -1359,7 +1359,7 @@ function testLineCountAndFreezePanel() {
 function testTierDocsMatchLib() {
   const repoRoot = path.join(__dirname, '..', '..');
   const read = (rel) => fs.readFileSync(path.join(repoRoot, ...rel.split('/')), 'utf8').replace(/\s+/g, ' ');
-  const doc = read('site/src/content/docs/review-gate.md');
+  const doc = read('site/src/content/docs/contributing/gate.md');
   const S = lib.SMALL_FILE_LIMIT;
   const SL = lib.SMALL_LINE_LIMIT;
   const L = lib.LARGE_FILE_LIMIT;

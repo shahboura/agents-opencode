@@ -28,14 +28,14 @@ npx agents-opencode --update --all
 
 ## Entry points
 
-- Getting started: https://agnts.elkodr.com/getting-started/
-- Agentic installation (hand the install to an agent): https://agnts.elkodr.com/agentic-installation/
+- Getting started (manual or agent install): https://agnts.elkodr.com/getting-started/
+- Plans and acceptance: https://agnts.elkodr.com/specify/
 - Review gate: https://agnts.elkodr.com/review-gate/
+- CI enforcement: https://agnts.elkodr.com/ci/
+- Permissions and guards: https://agnts.elkodr.com/permissions/
 - Agents: https://agnts.elkodr.com/agents/
-- Skills matrix: https://agnts.elkodr.com/skills-matrix/
-- Commands: https://agnts.elkodr.com/commands/
-- Compatibility: https://agnts.elkodr.com/compatibility/
-- OpenCode v1/v2 support: https://agnts.elkodr.com/opencode-v1-v2-support/
+- Commands and skills: https://agnts.elkodr.com/commands/
+- OpenCode v1 and v2: https://agnts.elkodr.com/opencode-v1-v2-support/
 - Troubleshooting: https://agnts.elkodr.com/troubleshooting/
 
 ## Facts
@@ -45,8 +45,10 @@ npx agents-opencode --update --all
 - 10 skills, loaded on demand: no context cost until a skill is invoked.
 - 7 slash commands, including /review-gate.
 - The review agent judges a frozen diff through one lens at a time (requirements, code,
-  security, architecture, ux-responsive, ponytail), then a judge pass merges the reports.
-- Enforcement is the CI template (templates/ci/review-gate.yml) plus branch protection.
+  security, architecture, ux-responsive, ponytail). Every change gets security and code;
+  the others run by risk, and a judge pass merges 3 or more reports.
+- Enforcement is the reusable CI workflow (`npx agents-opencode --ci` writes the caller)
+  plus required checks and branch protection.
 
 ## First run
 

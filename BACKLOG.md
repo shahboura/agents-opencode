@@ -88,4 +88,4 @@ mechanism (v2 ignores the `instructions` config); reserve the major release for 
 
 - Validator schema audit and multi-lens review cycles (2026-09-28).
 - OpenCode v1/v2 standards research and the v2.0.30 sandbox run.
-- `site/src/content/docs/deprecation-migration.md` defines the Level A/B/C change policy.
+- `site/src/content/docs/contributing/deprecation.md` defines the Level A/B/C change policy.

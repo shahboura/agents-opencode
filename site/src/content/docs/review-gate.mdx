@@ -1,0 +1,75 @@
+---
+title: Review gate
+description: What /review-gate does to a staged change, which lenses run, and what the outcome means.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+`/review-gate` reviews your staged change before you commit or open a pull request. CI
+runs the same review on the pull request; see [CI enforcement](/ci/).
+
+## What it does
+
+<Steps>
+
+1. **Freeze.** It writes the staged diff to `.gate/review.patch`, leaving out deleted
+   files and lockfiles, and lists deleted paths in `.gate/deleted.txt`. With nothing
+   staged, it stops.
+2. **Check.** It runs every `- run:` line in the [plan](/specify/) and compares the
+   result with its `- expect:` line. Without a plan it runs the project's lint and test
+   commands. A failed check ends the gate: no lens is asked to judge what a script
+   decides.
+3. **Review.** It starts one `@review` task per lens, all at once. A lens gets the
+   patch, the plan, its own brief, and the files it needs, never the author's reasoning.
+4. **Merge.** With 3 or more lenses, a `judge` pass merges the reports. With 2, the
+   command merges them by the judge's rules.
+5. **Report.** It shows the outcome, the merged findings, and each lens's finding
+   count. It never commits: you decide what to do with the result.
+
+</Steps>
+
+## Which lenses run
+
+Every change gets `security` and `code`. A large diff (more than 12 files, more than 600
+changed lines, or any binary file) also gets `requirements`. The others run when the
+change calls for them:
+
+| Lens | Runs when | Looks for |
+|---|---|---|
+| `security` | always | vulnerabilities, secrets, PII, auth, dependency and license risk |
+| `code` | always | logic errors, tests, maintainability, performance |
+| `requirements` | large diffs, or an acceptance criterion no check decides | criteria met, nothing out of scope |
+| `architecture` | a shared module or public contract changes | reuse, boundaries, where state and responsibility live |
+| `ponytail` | the diff adds files, options, or abstractions | what the change should delete, inline, or not build |
+| `ux-responsive` | UI changes | accessibility, responsive layout, input modes, empty and error states |
+
+A lens run costs about the same at any diff size, since most of its cost is reading the
+brief and the surrounding files. So the panel grows with risk, not with size alone.
+Name extra lenses after the command: `/review-gate architecture`.
+
+## The outcome
+
+Every finding names a `file:line`, the input or state that makes it fail, and a
+severity: `critical`, `high`, `medium`, or `low`. A lens with no findings says what it
+checked. The outcome follows from the worst finding:
+
+| Worst finding | Outcome |
+|---|---|
+| `critical` or `high` | `changes-requested` |
+| `medium` | `approve-with-comments`, or `changes-requested` when several together form a risk |
+| `low` or none | `approve` |
+
+A finding's severity can be raised in the merge, never lowered. `ponytail` never flags
+what a plan criterion requires.
+
+## Fixing findings
+
+Fix, re-stage, and run the gate again. The second run re-runs only the lenses whose
+`critical` or `high` findings you fixed. After that, the command asks you how to proceed.
+
+## Related
+
+- [Ad-hoc reviews](/commands/#review-commands): review a scope you name, without freezing
+  a diff.
+- [The gate in this repo](/contributing/gate/): how this repository records each review
+  and puts a summary in the pull request.

@@ -4,7 +4,7 @@
 
 <h1 align="center">OpenCode Agents</h1>
 
-<p align="center"><strong>Four agents. 10 on-demand skills. 7 commands. A review gate for AI-written code.</strong></p>
+<p align="center"><strong>Review AI-written code before it merges.</strong></p>
 
 <!-- markdownlint-disable MD013 -->
 <p align="center">
@@ -19,23 +19,17 @@
 </p>
 <!-- markdownlint-enable MD013 -->
 
-A review and gate kit for [OpenCode](https://opencode.ai). The goal: ship more AI-written
-changes with less babysitting, and know that each one is correct, secure, and maintainable
-before it merges.
+A review and gate kit for [OpenCode](https://opencode.ai). OpenCode's own `build` agent
+writes the code; this kit adds three things around it:
 
-It is not an agent framework. Write code with OpenCode's built-in `build` agent (or any
-harness). This kit adds three things around it:
+1. **Specify.** A plan with `## Acceptance` and `## Checks`, so "done" is written down
+   before the code is.
+2. **Review.** A read-only `@review` agent judges the frozen diff, one lens per task.
+   Every change gets `security` and `code`; the others run when the change calls for them.
+3. **Enforce.** A CI workflow runs lint, tests, a secret scan, a dependency audit,
+   Semgrep, and the review; branch protection makes them required checks.
 
-1. **Specify.** The `alignment` skill and a plan with `## Acceptance` and `## Checks`, so
-   "done" is written down before the code is.
-2. **Enforce.** A CI workflow template: lint, tests, secret scan, dependency audit, and
-   Semgrep as required checks, with branch protection. A local hook alone can be bypassed.
-3. **Review.** A read-only `@review` agent that judges a frozen diff through one lens at a
-   time (requirements, code, security, architecture, ux-responsive, ponytail). Every change
-   gets `security` and `code`; the others run only when the change calls for them, and a
-   judge pass merges the reports when 3 or more lenses ran.
-
-## Quick Start
+## Quick start
 
 **Requires:** Node.js 24 or newer and the [OpenCode CLI](https://opencode.ai/docs/cli/).
 
@@ -48,12 +42,10 @@ opencode                          # start the TUI
 For enforcement, run `npx agents-opencode --ci` and follow
 [`templates/ci/README.md`](./templates/ci/README.md).
 
-**What it writes:** the kit's `.opencode/` tree (agents, commands, skills, instructions,
-plugin helpers) into the OpenCode config dir (`$XDG_CONFIG_HOME/opencode/` or
-`~/.config/opencode/` for `--global`, `.opencode/` for a project), plus only the
-`opencode.json` keys it manages (permission defaults; `$schema` when it creates the file).
-Other keys are never touched, and previous versions are backed up to `.backups/` inside the
-install directory.
+**What it writes:** agents, commands, skills, instructions, and a plugin into `.opencode/`
+(or the global OpenCode config directory with `--global`), plus `$schema`, the plugin key,
+and permission defaults in `opencode.json`. Other keys are never touched, and replaced
+files are backed up to `.backups/` in the install directory.
 
 ```bash
 npx agents-opencode --status              # show detected install scopes
@@ -70,67 +62,34 @@ npx agents-opencode --global --target v2  # emit OpenCode v2 config keys (defaul
   `AGENTS.md`); this kit's `ponytail` review lens checks the result.
 - **Claude Code's `/code-review` and `/security-review`** when you work in Claude Code.
 
-## Agents
+## What's in the kit
 
-Four agents ship in the pack. Three are read-only subagents; `gatekeeper` is the CI runner.
+- **Agents:** `@review` (the lenses and the judge), `@gatekeeper` (runs the review in CI
+  with no shell or web), and `@researcher` (checks high-stakes decisions against current
+  sources).
+- **Commands:** `/review-gate`, plus `/code-review`, `/security-audit`,
+  `/architecture-review`, and `/design-audit` for ad-hoc reviews.
+- **Skills:** `alignment` and `decision-grounding` for specifying, and
+  `test-driven-development`, `systematic-debugging`, `verification-before-completion`
+  (adapted from obra/superpowers), `code-change-impact`, and `writing-for-agents` for the
+  writing agent.
+- **Extras for prose:** `@brutal-critic`, `/blog-post`, `/content-review`, and the
+  `blogger` and `career-writing` skills.
 
-| Agent | Best for |
-|---|---|
-| `@review` | Lens-by-lens review of a frozen diff, and the judge pass that merges 3 or more lens reports |
-| `@researcher` | Grounding a high-stakes decision in current, dated sources |
-| `@brutal-critic` | Scoring a content draft against a rubric, with line-cited fixes |
-| `@gatekeeper` | CI only: runs the risk-tiered lenses (and a judge when 3+ run) on a pull request with no shell, no web, and one writable file |
+## Contributing
 
-## Commands
-
-| Command | Description |
-|---|---|
-| `/review-gate` | Freeze the staged diff, run the plan's checks, dispatch the risk-tiered lenses, judge when 3+ run |
-| `/code-review` | Code and security lenses on a scope you name |
-| `/security-audit` | Security lens, citing scanner output |
-| `/architecture-review` | Design review for robustness and scalability |
-| `/design-audit` | Compare current design references with `DESIGN.md` |
-| `/blog-post` | Draft a post with the `blogger` skill, then hand it to `@brutal-critic` |
-| `/content-review` | Score a draft against the `brutal-critic` rubric |
-
-**Command surface:** the pack registers 21 catalog entries (4 agents + 7 commands + 10 skills).
-
-## Skills
-
-10 skills live under `.opencode/skills/`, each defined in a `SKILL.md`. They load only when
-invoked:
-
-- **Specify:** `alignment`, `decision-grounding`, `code-change-impact`.
-- **Build discipline:** `test-driven-development`, `systematic-debugging`,
-  `verification-before-completion` (adapted from obra/superpowers), `writing-for-agents`.
-- **Content:** `blogger`, `career-writing`, `brutal-critic`.
-
-Language and framework rules belong in linters, type-checker settings, and CI, not in
-prompts.
-
-## The gate in this repo
-
-This repo dogfoods a stricter local gate: `npm run gate:freeze` snapshots the staged diff
-(`.gate/review.patch` leaves out deleted files and lockfiles), lenses record hash-bound
-evidence with `npm run gate:lens`, and a pre-commit hook refuses a commit without a matching
-pass. Each lens call appends to `.gate/metrics.jsonl` (findings, script-catchable findings,
-tokens) so lens cost can be tuned over time. See the
-[Review Gate](https://agnts.elkodr.com/review-gate/) docs.
-
-## Validation
-
-Run `npm run doctor` for the full local suite (agent contracts, markdown lint, docs links,
-installer, gate, and eval checks). `npm run eval:agents` runs the deterministic agent and
-command contract checks.
+This repository reviews its own changes with a stricter, recorded gate and runs
+`npm run doctor` before every pull request. See [CONTRIBUTING.md](./CONTRIBUTING.md) and
+[The gate in this repo](https://agnts.elkodr.com/contributing/gate/).
 
 ## Docs
 
-- **[Getting Started](https://agnts.elkodr.com/getting-started/)**
-- **[Review Gate](https://agnts.elkodr.com/review-gate/)**
-- **[Commands](https://agnts.elkodr.com/commands/)**
-- **[Skills Matrix](https://agnts.elkodr.com/skills-matrix/)**
+- **[Getting started](https://agnts.elkodr.com/getting-started/)**
+- **[Review gate](https://agnts.elkodr.com/review-gate/)**
+- **[CI enforcement](https://agnts.elkodr.com/ci/)**
+- **[Commands and skills](https://agnts.elkodr.com/commands/)**
+- **[OpenCode v1 and v2](https://agnts.elkodr.com/opencode-v1-v2-support/)**
 - **[Removed components](https://github.com/shahboura/agents-opencode/blob/main/DEPRECATIONS.md)**
-- **[OpenCode v1/v2 Support](https://agnts.elkodr.com/opencode-v1-v2-support/)**
 
 ## License
 
