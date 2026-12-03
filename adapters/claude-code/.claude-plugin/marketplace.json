@@ -3,15 +3,23 @@
   "owner": {
     "name": "shahboura"
   },
-  "description": "Lean AI agent pack with 28 on-demand skills for development, security, documentation, and leadership.",
+  "description": "Review and gate kit with 10 on-demand skills for specifying, verifying, and writing.",
   "plugins": [
     {
       "name": "agents-opencode",
       "source": "./",
-      "description": "28 on-demand skills: languages (.NET, Python, Go, Rust, etc.), quality (code review, security audit, refactoring, decision grounding), discipline (systematic debugging, TDD, verification before completion), documentation (API docs, ADRs), content (blogging, critique), and leadership (EM, legal). Skills load on demand — no context cost until invoked.",
-      "author": { "name": "shahboura" },
+      "description": "10 on-demand skills: specify (alignment, decision grounding, code-change impact), discipline (systematic debugging, TDD, verification before completion, writing for agents), and content (blogging, career writing, critique). Skills load on demand: no context cost until invoked.",
+      "author": {
+        "name": "shahboura"
+      },
       "license": "MIT",
-      "keywords": ["skills", "development", "security", "documentation", "code-review"]
+      "keywords": [
+        "skills",
+        "code-review",
+        "quality-gate",
+        "tdd",
+        "debugging"
+      ]
     }
   ]
 }

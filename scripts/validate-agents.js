@@ -8,6 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { BUILTIN_COMMAND_AGENTS } = require('./lib/builtin-agents');
 
 // Colors for output (matches install.js pattern)
 const colors = {
@@ -206,7 +207,7 @@ function validateCommands(errors, warnings, knownAgents) {
     }
 
     const targetAgent = field(frontmatter, 'agent');
-    if (targetAgent && !knownAgents.has(targetAgent)) {
+    if (targetAgent && !knownAgents.has(targetAgent) && !BUILTIN_COMMAND_AGENTS.has(targetAgent)) {
       errors.push(`.opencode/commands/${file.name}: Unknown agent '${targetAgent}' (known: ${[...knownAgents].join(', ')})`);
     }
 

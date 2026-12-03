@@ -1,7 +1,7 @@
 # OpenCode Agents Repository
 
-Customized agents, skills, and commands for OpenCode.ai, aligned with Anthropic's
-skills framework.
+A review and gate kit for OpenCode.ai: it specifies, enforces, and reviews AI-written
+changes. It is not an agent framework; code is written by the host's own agents.
 
 ## Project Structure
 
@@ -16,13 +16,11 @@ skills framework.
 
 - **Skill activation:** each agent's inline Skill Activation Policy; catalog in `.opencode/skills/`.
 - **Agent roster and permissions:** `.opencode/agents/`.
-- **Coordination patterns:** `.opencode/instructions/orchestrator-reference.instructions.md`.
 - **Review gate:** `site/src/content/docs/review-gate.md`.
 - **Adoption plan:** `PLAN.md`.
 - **Deferred work:** GitHub issues (P1/P2/P3 in the title); `BACKLOG.md` is the index plus
   the OpenCode v1/v2 migration plan.
 - **Session history:** `MILESTONES.md`.
-- **Knowledge graph:** trigger, fallback, and staleness per the `codebase-discovery` skill.
 
 ## Quality Requirements
 

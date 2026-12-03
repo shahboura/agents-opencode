@@ -1,7 +1,7 @@
 {
   "name": "agents-opencode",
   "version": "4.3.5",
-  "description": "OpenCode agents: 10 specialized agents and 28 on-demand skills for planning, implementation, review, and documentation. One command installs the pack; supports .NET, Python, TypeScript, Flutter, Go, Java, Node.js, React, Ruby, Rust, and SQL with least-privilege permissions and CI-validated agent contracts.",
+  "description": "OpenCode review and gate kit: 4 agents, 10 on-demand skills, a /review-gate command, and a CI workflow template that review AI-written changes lens by lens before they merge.",
   "files": [
     "install.js",
     "assets",
@@ -16,7 +16,8 @@
     ".opencode/skills",
     "opencode.json",
     "scripts/lib",
-    "!scripts/lib/opencode-schema.js"
+    "!scripts/lib/opencode-schema.js",
+    "!scripts/lib/builtin-agents.js"
   ],
   "main": "./.opencode/plugins/agents-opencode.ts",
   "exports": {
@@ -71,7 +72,8 @@
     "handoff:generate": "node scripts/generate-handoff.js --state state/session-state.json --out handoff/latest.md",
     "validate:context": "node scripts/check-context-size.js --check",
     "validate:npx": "node scripts/test-npx-integrity.js",
-    "validate:all": "npm run doctor"
+    "validate:all": "npm run doctor",
+    "validate:removed-refs": "node scripts/validate-removed-refs.js"
   },
   "devDependencies": {
     "markdownlint-cli": "^0.50.0"
@@ -88,27 +90,15 @@
   "keywords": [
     "opencode",
     "opencode-agents",
-    "opencode-plugin",
     "opencode-skills",
     "ai-agents",
-    "code-generation",
-    "development-tools",
-    "coding-standards",
     "code-review",
-    "documentation",
-    "multi-language",
-    "dotnet",
-    "python",
-    "typescript",
-    "flutter",
-    "go",
-    "java",
-    "nodejs",
-    "react",
-    "ruby",
-    "rust",
+    "ai-code-review",
+    "review-gate",
+    "quality-gate",
+    "security-review",
     "ci-cd",
-    "automation"
+    "github-actions"
   ],
   "author": "shahboura",
   "license": "MIT"

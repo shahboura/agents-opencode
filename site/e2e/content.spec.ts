@@ -5,8 +5,8 @@ test.describe('content correctness', () => {
     await page.goto('/');
     const body = page.locator('body');
 
-    await expect(body).toContainText('Ten agents');
-    await expect(body).toContainText('28 on-demand skills');
+    await expect(body).toContainText('Four agents');
+    await expect(body).toContainText('10 on-demand skills');
   });
 
   test('landing does not repeat the retired counts', async ({ page }) => {
@@ -16,6 +16,8 @@ test.describe('content correctness', () => {
     expect(body).not.toContain('36 skills');
     expect(body).not.toContain('36 on-demand skills');
     expect(body).not.toContain('19 commands');
+    expect(body).not.toContain('28 on-demand skills');
+    expect(body).not.toContain('Seven agents');
   });
 
   test('landing offers the agentic install beside the install command', async ({ page }) => {
@@ -61,6 +63,6 @@ test.describe('content correctness', () => {
     expect(res.status()).toBe(200);
     const text = await res.text();
     expect(text).toContain('npx agents-opencode --global');
-    expect(text).toContain('28 skills');
+    expect(text).toContain('10 skills');
   });
 });

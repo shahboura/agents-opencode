@@ -68,7 +68,7 @@ function testNegativeFixtureFails(tmpRoot) {
 
   const result = runHarness(repoRoot, ['--root', fixture]);
   assert(result.status !== 0, 'Expected negative eval fixture to fail');
-  assert(result.output.includes('planner-read-only'), 'Expected planner rule failure in output');
+  assert(result.output.includes('review-read-only'), 'Expected review read-only rule failure in output');
   assert(result.output.includes('command-routing-metadata'), 'Expected command routing rule failure in output');
 }
 

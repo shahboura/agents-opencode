@@ -32,6 +32,16 @@ const SOURCES = [
     file: 'README.md',
     patterns: [
       {
+        label: 'tagline',
+        regex: /<strong>(\w+) agents\. (\d+) on-demand skills\. (\d+) commands\./,
+        values: ['agents', 'skills', 'commands'],
+      },
+      {
+        label: 'agent roster intro',
+        regex: /(\w+) agents ship in the pack/,
+        values: ['agents'],
+      },
+      {
         label: 'catalog surface',
         regex: /registers (\d+) catalog entries \((\d+) agents \+ (\d+) commands \+ (\d+) skills\)/,
         values: ['catalog', 'agents', 'commands', 'skills'],
@@ -51,6 +61,21 @@ const SOURCES = [
   {
     file: 'site/src/content/docs/index.mdx',
     patterns: [
+      {
+        label: 'page description',
+        regex: /description: "(\d+) specialized agents and (\d+) on-demand skills/,
+        values: ['agents', 'skills'],
+      },
+      {
+        label: 'landing headline',
+        regex: /(\w+) agents\. One command\./,
+        values: ['agents'],
+      },
+      {
+        label: 'agents card',
+        regex: /description="(\w+) agents and when to use each\."/,
+        values: ['agents'],
+      },
       {
         label: 'specialist agents',
         regex: /(\d+) specialist agents/,
@@ -91,6 +116,36 @@ const SOURCES = [
         regex: /# (\d+) slash commands/,
         values: ['commands'],
       },
+    ],
+  },
+  {
+    file: 'site/src/content/docs/getting-started.mdx',
+    patterns: [
+      {
+        label: 'install prompt counts',
+        regex: /\((\d+) agents, (\d+) skills, (\d+) commands\)/,
+        values: ['agents', 'skills', 'commands'],
+      },
+    ],
+  },
+  {
+    file: 'site/src/content/docs/agents/index.md',
+    patterns: [
+      { label: 'page description', regex: /description: (\w+) specialist agents/, values: ['agents'] },
+    ],
+  },
+  {
+    file: 'site/astro.config.mjs',
+    patterns: [
+      { label: 'site description', regex: /OpenCode agents: (\d+) specialized agents and (\d+) on-demand skills/, values: ['agents', 'skills'] },
+      { label: 'social title', regex: /OpenCode Agents: (\d+) specialist agents, (\d+) on-demand skills/, values: ['agents', 'skills'] },
+    ],
+  },
+  {
+    file: 'site/public/og.svg',
+    patterns: [
+      { label: 'image title', regex: /<title>OpenCode Agents: (\d+) specialist agents and (\d+) on-demand skills/, values: ['agents', 'skills'] },
+      { label: 'image text', regex: />(\d+) specialist agents &#183; (\d+) on-demand skills/, values: ['agents', 'skills'] },
     ],
   },
   {
@@ -160,6 +215,18 @@ function countMarkdown(dir, excluded) {
     .filter((entry) => !excluded.includes(entry.name.toLowerCase())).length;
 }
 
+// Counts may be written as digits ("7") or words ("Seven"); unknown words become NaN
+// and so always fail the comparison.
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
+  'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen',
+  'nineteen', 'twenty'];
+
+function toNumber(text) {
+  if (/^\d+$/.test(text)) return Number(text);
+  const index = NUMBER_WORDS.indexOf(String(text).toLowerCase());
+  return index === -1 ? Number.NaN : index;
+}
+
 function checkStatedCounts(errors, counts) {
   for (const source of SOURCES) {
     const filePath = path.join(ROOT, source.file);
@@ -178,7 +245,7 @@ function checkStatedCounts(errors, counts) {
 
       for (const match of matches) {
         pattern.values.forEach((key, index) => {
-          const stated = Number(match[index + 1]);
+          const stated = toNumber(match[index + 1]);
           const actual = counts[key];
           if (stated !== actual) {
             errors.push(`${source.file}: ${pattern.label} states ${key}=${stated}, filesystem has ${actual}`);

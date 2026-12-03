@@ -1,24 +1,16 @@
 # OpenCode Commands
 
-Custom commands for common development tasks. Type `/command-name` in the OpenCode TUI to run.
+Commands for the review and gate kit. Type `/command-name` in the OpenCode TUI to run.
 
 ## Available Commands
 
-### Documentation
+### Review
 
 | Command | Description | Agent |
 | --------- | ------------- | ------- |
-| `/api-docs` | Generate comprehensive API documentation from code | docs |
-| `/create-readme` | Create professional README files for projects | docs |
-| `/architecture-decision` | Document architectural decisions (ADRs) | docs |
-
-### Testing & Quality
-
-| Command | Description | Agent |
-| --------- | ------------- | ------- |
-| `/generate-tests` | Generate comprehensive unit tests for code | codebase |
-| `/code-review` | Perform thorough code reviews (security, performance, quality) | review |
-| `/security-audit` | Conduct comprehensive security audits | review |
+| `/review-gate` | Freeze the staged diff, run checks, dispatch the lenses, judge | build |
+| `/code-review` | Review code through the code and security lenses | review |
+| `/security-audit` | Review through the security lens, citing scanner output | review |
 | `/architecture-review` | Validate system/feature design for robustness and scalability | review |
 | `/design-audit` | Compare current design references with DESIGN.md (max 3 sourced proposals) | researcher |
 
@@ -26,40 +18,16 @@ Custom commands for common development tasks. Type `/command-name` in the OpenCo
 
 | Command | Description | Agent |
 | --------- | ------------- | ------- |
-| `/blog-post` | Write a blog post with research and fact validation | blogger |
+| `/blog-post` | Write a blog post with research and fact validation | build |
 | `/content-review` | Review content with harsh but constructive criticism | brutal-critic |
-
-### Development
-
-| Command | Description | Agent |
-| --------- | ------------- | ------- |
-| `/refactor-plan` | Create refactoring plans for improving code quality | planner |
-| `/plan-project` | Plan and coordinate a complex multi-phase project | orchestrator |
-| `/execution-loop` | Execute work with a bounded verify-and-continue loop | orchestrator |
-| `/stop-loop` | Stop iterative loop execution and report current state | orchestrator |
-| `/checkpoint` | Structured phase-boundary checkpoint for human decision | orchestrator |
-| `/retro` | Turn the last task into one durable check, standard, or drill | orchestrator |
-
-### Management
-
-| Command | Description | Agent |
-| --------- | ------------- | ------- |
-| `/1-on-1-prep` | Prepare for effective 1-on-1 meetings with team members | em-advisor |
-
-### Compliance
-
-| Command | Description | Agent |
-| --------- | ------------- | ------- |
-| `/legal-review` | Review licenses, compliance, and data privacy | legal-advisor |
 
 ## Usage
 
 Type `/` followed by the command name in the OpenCode TUI:
 
 ```
+/review-gate
 /code-review
-/generate-tests
-/security-audit
 ```
 
 Pass command arguments directly after the command name:
@@ -67,7 +35,6 @@ Pass command arguments directly after the command name:
 ```
 /architecture-review Context: Migrating from monolith to microservices
 /blog-post How to build REST APIs with Go
-/plan-project Add authentication system with OAuth2
 ```
 
 ## Creating New Commands
@@ -84,6 +51,7 @@ Pass command arguments directly after the command name:
 3. Write the prompt template as markdown body
 4. Test with `/your-command` in the TUI
 
-All commands use `subtask: true` for faster execution with less context overhead.
+Commands that only call one subagent use `subtask: true`. `/review-gate` and `/blog-post`
+use `subtask: false`: they run on `build` and dispatch subagents themselves.
 
 See [OpenCode Commands docs](https://opencode.ai/docs/commands/) for full reference.

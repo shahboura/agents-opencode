@@ -19,6 +19,28 @@ Rules:
 - 3-5 bullets per entry; skip trivial edits.
 - Keep the file under 100 KB by pruning the oldest entries.
 
+### 2026-12-03 00:30 - Trimmed to a review and gate kit
+
+**Agent:** claude-code
+**Summary:** Removed the agent-framework layer and added the gate pieces: `/review-gate`, a filtered review patch, a lens metrics log, and a CI template.
+- Removed agents orchestrator, codebase, planner, docs; 10 commands; 18 skills (all language skills plus security-audit, ux-responsive, refactoring, adr, api-documentation, project-bootstrap, codebase-discovery, sql-migrations). UX and code-smell references moved to `.opencode/instructions/review/`.
+- `@review` rewritten: per-lens flag / do-not-flag table, a `Script?` column, a judge mode with approve / approve-with-comments / changes-requested. `gate:freeze` writes `.gate/review.patch` (no deletions or lockfiles) and `deleted.txt`; `gate:lens` appends to `.gate/metrics.jsonl`.
+- `templates/ci/review-gate.yml`: deterministic jobs first, then the OpenCode action (`use_github_token`, `agent: build`) runs the lenses and fails only on critical findings.
+- Dead code trimmed: the language filter and its tests, the planner and orchestrator eval rules and fixtures, shell-matcher tests with no shell agent left, `legal_reviews` state. Fail-closed backup coverage moved to `pruneRemovedSkills`.
+- Gate: cycle 1 (full patch, 4 lenses) 426k tokens, 18 findings, 13 script-catchable; cycle 2 (delta, a quarter of the lines) 356k, 5 open. Fixes added the `gatekeeper` CI agent, a scoped mode for `@review`, retired agent/command pruning on upgrade, and `validate-removed-refs` in doctor. The last four small fixes (opencode.jsonc restore, no web for review, fallback docs, agent card) were applied without a third cycle, by user decision.
+- Lesson: requirements-lens findings were all stale references both rounds, now a script; delta reviews need fewer lenses, not just a smaller patch.
+
+### 2026-12-02 18:00 - Content tools reworked; em-advisor and legal-advisor removed
+
+**Agent:** claude-code
+**Summary:** Dropped em-advisor and legal-advisor, made blogger skill-only, split career-writing out, and tightened brutal-critic's rubric.
+- Removed agents em-advisor, legal-advisor, blogger; skill legal-advisor; commands `/1-on-1-prep`, `/legal-review`; em-advisor meeting instructions. Pattern 4 is retired but keeps its number.
+- `/blog-post` now targets the built-in `build` agent; the agent, schema, and eval validators accept built-in `build`/`plan`/`general` as command targets.
+- brutal-critic: concrete per-band rubric anchors, required target reader and goal, verdict mapped to Overall score, no `hidden`/`steps`, different-model guidance.
+- blogger: trigger-style description, expanded anti-slop rules, `scripts/slop-check.mjs` word-level checker; career content moved to the new `career-writing` skill with a no-invented-metrics rule.
+- Gate review (fresh-context reviewer) caught stale "Ten agents" counts the inventory check missed; the validator now reads number words and getting-started.mdx. Also fixed: slop-check curly apostrophes, fence matching, exit 2 on read errors; a shared built-in agent list with tests for both sides.
+- Doctor: all checks pass except gate tests (Windows symlink EPERM, also fails on main) and two checks tripped by the untracked benchmark folder.
+
 ### 2026-11-03 12:30 - Pruned plugin to guard + context; installer and CI fixes
 
 **Agent:** orchestrator

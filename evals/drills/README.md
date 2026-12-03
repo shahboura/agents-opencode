@@ -1,7 +1,7 @@
 # Drill Suite — pre-registered behavioural checks
 
 These drills answer one question the static harness cannot: **does the pack change what
-an agent does?** They are run by a human (or the orchestrator), not by CI.
+an agent does?** They are run by a human, not by CI.
 
 ## The two conditions
 
