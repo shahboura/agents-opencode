@@ -118,6 +118,27 @@ sidebar:
   `deny` is untested here (PERM-2). The plugin guard is the runtime backstop.
 - To inspect a blocked file, open it outside the agent session.
 
+#### Known limitations of the shell guard
+
+The shell scan does not evaluate the shell. It catches words split by quotes
+(`cat .""env`, `p'ython'`) and Python (python, `python3`, `py`, `pypy`), `node`, `nodejs`, `perl`, `ruby`,
+`deno`, `bun`, `php`, `lua`, and `luajit` references. So
+`cp .env.example .env && php artisan …` blocks; run the two steps separately. These
+still bypass it:
+
+- encoded or computed paths: variables (`f=.env; cat $f`), `$(…)` output
+  (`cat $(echo .env)`), nested `$(…)`, base64-decoded names, partial globs (`cat .e*`);
+- a redirect whose target mixes quoting (`sort < .e"nv"`), or that sits inside a
+  `-c` string or a backtick body (`bash -c 'wc -c < .env'`);
+- backslash escapes inside a word (`cat .e\nv`) and ANSI-C strings (`$'\x2eenv'`);
+- an interpreter named through a variable (`"$PY" -c …`);
+- interpreters and readers it does not list (`tclsh`, `nl`, and others);
+- shell aliases and functions.
+
+OpenCode v2 `--auto` approves `ask`-level shell commands, so under `--auto` the guard is
+the only barrier. Use a sandbox (a container or a workspace without secrets) for real
+isolation.
+
 ### Skills not loading
 
 - Skills are invoked through agents, not directly from the TUI
