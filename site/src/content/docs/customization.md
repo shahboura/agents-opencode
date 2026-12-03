@@ -98,11 +98,12 @@ CI/CD hygiene is not a skill: it ships as the always-installed instruction
 
 ### Nested Delegation
 
-`/review-gate` runs on `build` and dispatches `@review`, which may in turn call
-`@explore` or `@researcher`. That second hop needs a subagent depth of at least `2`: use
-`experimental.subagent_depth` on v2 (top-level `subagent_depth` is ignored there) and
-`subagent_depth` on v1. The installer does not set this for you. At the default depth the
-lenses still run; they just cannot delegate a search.
+`/review-gate` runs on `build` and dispatches `@review`. The reviewer starts no subagents
+of its own: it reads untrusted diffs, and the built-in `explore` and `general` agents keep
+shell and web access. A permission test fails if any agent reachable from `gatekeeper`
+can start one. To let your own agents delegate further, raise the subagent depth with
+`experimental.subagent_depth` on v2 (top-level `subagent_depth` is ignored there) or
+`subagent_depth` on v1. The installer does not set this for you.
 
 ### Recommended Project Config
 
@@ -112,15 +113,12 @@ permission defaults). To get the pack's full behavior, add these keys to `openco
 
 ```json
 {
-  "experimental": { "subagent_depth": 2 },
   "compaction": { "buffer": 400000, "keep": { "tokens": 8000 } },
   "tool_output": { "max_bytes": 24576 },
   "share": "disabled"
 }
 ```
 
-- `experimental.subagent_depth: 2` enables nested delegation on **v2** (use top-level
-  `subagent_depth` on v1).
 - `compaction.buffer` is an absolute token count; the host triggers at `window - buffer`.
   `400000` on a 1M window triggers at 600k; use `80000` on a 200k window. Keep the
   value below the window or the host silently falls back to the 15% default.

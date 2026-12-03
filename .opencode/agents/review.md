@@ -19,13 +19,14 @@ permission:
     "*.env.template": "allow"
     "*.env.dist": "allow"
     "*.env.defaults": "allow"
+    ".git/*": "deny"
+    "*/.git/*": "deny"
   webfetch: "deny"
   question: "allow"
   skill:
     "*": "allow"
   task:
     "*": "deny"
-    "explore": "allow"
 ---
 
 # Review Agent
@@ -98,6 +99,13 @@ Given the lens reports for one patch:
      together form a risk.
 4. Output the merged table, the outcome, and totals per lens:
    `findings`, `script-catchable`, `dropped`.
+5. End with exactly one result block and nothing after it:
+
+   ```text
+   gate-result
+   outcome: <approve|approve-with-comments|changes-requested>
+   critical: <number of critical findings>
+   ```
 
 ## Skill Activation Policy
 

@@ -167,8 +167,18 @@ function testDenyOrdering(agents) {
 }
 
 // In CI the gatekeeper and every agent it can start read an untrusted diff, so
-// none of them may run commands or reach the web.
-function testGatekeeperReachDeniesShellAndWeb(agents) {
+// none of them may run commands, reach the web, or start a built-in agent (built-ins
+// such as explore keep their default shell and web access). A key the agent does not
+// set falls back to its top-level "*" rule, and OpenCode allows by default.
+const NETWORK_AND_SHELL = ['bash', 'webfetch', 'websearch', 'codesearch'];
+
+function effective(agent, top, key) {
+  if (top.has(key) && top.get(key) !== '') return { inline: top.get(key) };
+  if (top.has(key)) return { map: childMap(agent, key) };
+  return { inline: top.get('*') || 'allow' };
+}
+
+function checkGatekeeperReach(agents) {
   const byName = new Map(agents.map((agent) => [agent.name, agent]));
   const seen = new Set();
   const queue = ['gatekeeper'];
@@ -177,20 +187,77 @@ function testGatekeeperReachDeniesShellAndWeb(agents) {
     if (seen.has(name)) continue;
     seen.add(name);
     const agent = byName.get(name);
-    if (!agent) continue; // built-in targets such as explore
-    for (const key of ['bash', 'webfetch', 'websearch']) {
-      const value = childValue(agent, key);
-      const allowed = value === 'allow' || value === 'ask' || (value === null && childMap(agent, key) !== null);
+    assert(agent, `${name}: built-in agent reachable from gatekeeper; deny it in task`);
+    const top = parseMapEntries(permissionBlockOf(agent));
+    for (const key of NETWORK_AND_SHELL) {
+      const rule = effective(agent, top, key);
+      const fallthrough = top.get('*') || 'allow';
+      const allowed = rule.map
+        ? [...rule.map.values()].some((v) => v === 'allow' || v === 'ask')
+          || (rule.map.get('*') || fallthrough) !== 'deny'
+        : rule.inline !== 'deny';
       assert(!allowed, `${name}: reachable from gatekeeper, so "${key}" must be denied`);
     }
-    const task = childMap(agent, 'task');
-    if (task) {
-      for (const [target, effect] of task) {
-        if (target !== '*' && effect === 'allow') queue.push(target);
-      }
+    const task = effective(agent, top, 'task');
+    assert(task.map || task.inline === 'deny', `${name}: task must be denied or a nested allowlist`);
+    if (task.map) {
+      // Targets the allowlist does not name fall through to "*", then to the top level.
+      const unlisted = task.map.get('*') || top.get('*') || 'allow';
+      assert(unlisted === 'deny', `${name}: task must deny unlisted agents with "*": "deny"`);
+    }
+    for (const [target, effectValue] of task.map || []) {
+      if (effectValue !== 'allow' && effectValue !== 'ask') continue;
+      queue.push(target);
     }
   }
   assert(seen.has('review'), 'gatekeeper must be able to start review');
+}
+
+function testGatekeeperReachDeniesShellAndWeb(agents) {
+  checkGatekeeperReach(agents);
+  // The check must fail on each way back to a shell, for the expected reason.
+  // Each swap must change the config, or the case would test nothing.
+  const swap = (list, name, from, to) => list.map((a) => {
+    if (a.name !== name) return a;
+    assert(a.frontmatter.includes(from), `${name}: negative-case fixture text not found`);
+    return { ...a, frontmatter: a.frontmatter.replace(from, () => to) };
+  });
+  // Remove gatekeeper's top-level "*" deny but keep every tool denied, so only
+  // the task fall-through can fail.
+  const noTopDeny = swap(agents, 'gatekeeper', '  "*": "deny"\n  read:',
+    '  websearch: "deny"\n  codesearch: "deny"\n  read:');
+  const cases = [
+    ['explore allowed', 'built-in agent reachable',
+      swap(agents, 'review', '  task:\n    "*": "deny"', '  task:\n    "*": "deny"\n    "explore": "allow"')],
+    ['task wildcard', 'deny unlisted agents',
+      swap(agents, 'review', '  task:\n    "*": "deny"', '  task:\n    "*": "allow"')],
+    ['task allowlist with no "*" deny anywhere', 'deny unlisted agents',
+      swap(noTopDeny, 'gatekeeper', '  task:\n    "*": "deny"\n', '  task:\n')],
+    ['no top-level deny', 'must be denied',
+      swap(agents, 'review', '  "*": "deny"\n  edit: "deny"\n  bash: "deny"\n', '  edit: "deny"\n')],
+  ];
+  for (const [label, expected, mutated] of cases) {
+    let message = '';
+    try { checkGatekeeperReach(mutated); } catch (err) { message = err.message; }
+    assert(message.includes(expected), `gatekeeper reach check missed: ${label} (got "${message}")`);
+  }
+}
+
+// Agents that read an untrusted diff in CI must not read git metadata, where a
+// token can sit in .git/config. The denies must come after every read allow.
+function testDiffReadersDenyGitMetadata(agents) {
+  for (const name of ['gatekeeper', 'review']) {
+    const agent = agents.find((a) => a.name === name);
+    assert(agent, `${name}: agent missing`);
+    const entries = [...childMap(agent, 'read').entries()];
+    const lastAllow = Math.max(...entries.map(([, v], i) => (v === 'allow' ? i : -1)));
+    for (const pattern of ['.git/*', '*/.git/*']) {
+      // Exact match: ruleIndex matches by suffix, so ".git/*" would also find "*/.git/*".
+      const index = entries.findIndex(([p, v]) => p === pattern && v === 'deny');
+      assert(index !== -1, `${name}: read must deny "${pattern}"`);
+      assert(index > lastAllow, `${name}: "${pattern}" deny must come after every read allow`);
+    }
+  }
 }
 
 function main() {
@@ -201,6 +268,7 @@ function main() {
     testSkillPolicy(agents);
     testDenyOrdering(agents);
     testGatekeeperReachDeniesShellAndWeb(agents);
+    testDiffReadersDenyGitMetadata(agents);
     console.log('✅ Agent permission tests passed');
   } catch (err) {
     console.error('❌ Agent permission tests failed');

@@ -42,9 +42,9 @@ function check(file, text) {
     }
     const line = raw.replace(/`[^`]*`/g, (m) => ' '.repeat(m.length));
     for (const [rule, re] of RULES) {
-      const global = new RegExp(re.source, `${re.flags}g`);
+      const global = new RegExp(re.source, re.flags + 'g');
       for (const m of line.matchAll(global)) {
-        hits.push(`${file}:${i + 1}:${m.index + 1} ${rule}: "${m[0]}"`);
+        hits.push(file + ':' + (i + 1) + ':' + (m.index + 1) + ' ' + rule + ': "' + m[0] + '"');
       }
     }
   });
@@ -68,5 +68,5 @@ for (const file of files) {
   hits.push(...check(file, text));
 }
 for (const h of hits) console.log(h);
-console.log(hits.length ? `${hits.length} hit(s)` : 'no hits');
+console.log(hits.length ? hits.length + ' hit(s)' : 'no hits');
 process.exit(hits.length ? 1 : 0);

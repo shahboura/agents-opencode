@@ -3,8 +3,9 @@
 # Deterministic jobs decide everything a script can decide. The AI review runs
 # the `gatekeeper` agent (no shell, no web, writes only .gate/outcome.txt), which
 # dispatches the `review` lenses and a judge, posts one PR comment, and fails on
-# critical findings. A missing or malformed outcome fails the job. Make the jobs required checks in branch
-# protection (see templates/ci/README.md); a local hook alone can be bypassed.
+# critical findings. A missing or malformed outcome fails the job. Make the jobs
+# required checks in branch protection (see templates/ci/README.md); a local hook
+# alone can be bypassed.
 #
 # Pin before use: replace each `@vN` / `@latest` with a full commit SHA and keep
 # the version in a trailing comment, so a moved tag cannot change what runs.
@@ -86,13 +87,14 @@ jobs:
           fi
       - name: Use the base branch's agent config
         # The PR could change the agents, their permissions, or AGENTS.md, through any
-        # project config file OpenCode loads (opencode.json, opencode.jsonc, .opencode/).
+        # project config or instruction file OpenCode loads (opencode.json, opencode.jsonc,
+        # .opencode/, CLAUDE.md, .claude/ and .agents/ skills).
         # Review it with the configuration already on the base branch; a file the base
         # lacks is deleted. Also drop any outcome file the PR carries.
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          for p in .opencode opencode.json opencode.jsonc AGENTS.md; do
+          for p in .opencode opencode.json opencode.jsonc AGENTS.md CLAUDE.md .claude .agents; do
             rm -rf "$p"
             git checkout "$BASE_SHA" -- "$p" 2>/dev/null || true
           done
@@ -110,7 +112,8 @@ jobs:
       - name: Fail on critical findings
         run: |
           if ! grep -Eq '^outcome: *(approve|approve-with-comments|changes-requested) *$' .gate/outcome.txt 2>/dev/null \
-            || ! grep -Eq '^critical: *[0-9]+ *$' .gate/outcome.txt; then
+            || ! grep -Eq '^critical: *[0-9]+ *$' .gate/outcome.txt \
+            || [ "$(grep -c . .gate/outcome.txt)" -ne 2 ]; then
             echo "::error::review produced no valid outcome file"
             exit 1
           fi
