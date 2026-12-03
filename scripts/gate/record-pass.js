@@ -117,6 +117,14 @@ function main() {
     return 1;
   }
 
+  if (evidence.inconsistent.length > 0) {
+    console.error('❌ gate:pass refusing: a lens report is inconsistent with its recorded counts.');
+    for (const problem of evidence.inconsistent) {
+      console.error(`   - ${problem}`);
+    }
+    return 1;
+  }
+
   const failedLenses = evidence.entries.filter(
     (entry) => typeof entry.verdict === 'string' && entry.verdict.toUpperCase() === 'FAIL'
   );

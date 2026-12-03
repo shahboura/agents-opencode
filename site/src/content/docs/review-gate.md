@@ -17,9 +17,10 @@ review (Tier 2).
 
 The gate runs in three places:
 
-- **CI (enforcing):** `templates/ci/review-gate.yml` runs the deterministic checks, then
-  the lenses (and a judge when 3 or more run) on every pull request. Required status checks plus branch
-  protection are what actually stop a merge; see `templates/ci/README.md`.
+- **CI (enforcing):** the kit's reusable `review-gate` workflow runs the deterministic
+  checks, then the lenses (and a judge when 3 or more run) on every pull request.
+  Required status checks plus branch protection are what actually stop a merge; see
+  [CI (enforcing)](#ci-enforcing).
 - **`/review-gate` (local early warning):** the same lenses on the staged diff, before a
   commit or PR.
 - **The pre-commit hook (this repo):** a stricter local gate that refuses a commit
@@ -37,7 +38,28 @@ The pre-report review exists because a permissions or agent change cannot be un-
 later commit: reviewing only at commit means the change is already presented as done, and its
 blast radius (every installed project) went unexamined.
 
-This page is the **canonical full spec**. `/review-gate` and the CI template follow it.
+This page is the **canonical full spec**. `/review-gate` and the CI workflow follow it.
+
+## CI (enforcing)
+
+The kit publishes a reusable workflow, `shahboura/agents-opencode/.github/workflows/review-gate.yml`.
+Your repository keeps a short caller that pins it to a release:
+
+```bash
+npx agents-opencode --ci   # writes .github/workflows/review-gate.yml
+```
+
+`--ci` never overwrites an existing file and prints the branch-protection steps. `--update`
+moves the pinned tag only while the file is still what the installer wrote. Keep the tag
+current with a Dependabot `github-actions` entry.
+
+The workflow runs `checks`, `secrets` (gitleaks), `dependencies` (`npm audit`), and
+`semgrep`, then `ai-review`. `ai-review` installs the kit at the workflow's own release and
+runs the `gatekeeper` agent, so the reviewer's agents never come from the pull request. A
+missing or malformed outcome fails the job. `fail-on: changes-requested` tightens it.
+
+Inputs, secrets, required check names, and a self-hosted copy are in
+`templates/ci/README.md`.
 
 ## Tier 1 - Automated Harness
 
@@ -89,9 +111,30 @@ the plan, and its lens brief - never the implementation reasoning.
 Each lens records hash-bound evidence before the gate can pass:
 
 ```bash
-npm run gate:lens -- --name code --verdict PASS --findings 3 --script-catchable 1   # repeat per lens
+npm run gate:lens -- --name code --verdict PASS --findings 3 --fixed 3 --high 0 \
+  --model sonnet --script-catchable 1 --report code-report.md   # repeat per lens
 npm run gate:pass -- --verdict PASS --lenses security,code
+npm run gate:summary   # markdown block for the PR body, also saved to .gate/summary.md
 ```
+
+The agent records the evidence and the pass; the human decision is the merge. Record
+first-round counts: `--findings` is what the lens raised, `--fixed` how many were fixed
+since, and `--high` the high or critical findings still open. `gate:pass` and
+`gate:summary` refuse an inconsistent report:
+
+- a PASS that lists an unfixed high or critical finding;
+- a finding row with no `file:line` location or no failure scenario;
+- a 0-finding PASS with no `checked:` line naming what the lens covered;
+- recorded finding counts that differ from the rows in the report.
+
+`gate:summary` prints the tier, then per lens the model, verdict, findings raised and
+fixed, and open high or critical count, plus any skipped-lens reason. When the diff touches
+a risk path it starts with `Risk path: read the diff` and the files; otherwise it says
+`No risk path: merge from summary`.
+
+The local pre-commit hook is opt-in: it enforces the pass only where
+`git config gate.required true` is set, and otherwise prints a one-line reminder and
+allows the commit. CI and the merge are the gate.
 
 `gate:lens` copies `stagedHash` from `.gate/manifest.json`. `gate:pass` refuses stale,
 malformed, or mislabelled evidence, any lens that recorded `FAIL`, and a non-trivial
@@ -277,8 +320,10 @@ Flow for each push:
 ```bash
 npm run gate:freeze                          # .gate/diff.patch + .gate/manifest.json
 # Tier 1 (npm run doctor) + Tier 2 lenses review the frozen diff
+npm run gate:lens -- --name <lens> ...       # per lens, see above
 npm run gate:pass -- --verdict PASS --lenses security,code
-git commit                                   # pre-commit verifies; post-commit consumes
+npm run gate:summary                         # paste into the PR body
+git commit            # pre-commit verifies when gate.required is set; post-commit consumes
 ```
 
 `gate:pass` requires an explicit `--verdict PASS` or `--verdict PASS-WITH-CAVEATS` —

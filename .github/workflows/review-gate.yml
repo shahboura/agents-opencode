@@ -1,0 +1,221 @@
+# Reusable review gate for pull requests, called from templates/ci/review-gate.yml
+# (`npx agents-opencode --ci` writes it).
+#
+# Deterministic jobs decide everything a script can decide. The AI review installs
+# the kit at a pinned version and runs its `gatekeeper` agent (no shell, no web,
+# writes only .gate/outcome.txt), which dispatches the `review` lenses and a judge,
+# posts one PR comment, and fails on critical findings. A missing or malformed
+# outcome fails the job. Make the jobs required checks in branch protection (see
+# templates/ci/README.md); a local hook alone can be bypassed.
+name: review-gate
+
+on:
+  workflow_call:
+    inputs:
+      run-checks:
+        description: Run `npm ci`, then lint and test scripts when present.
+        type: boolean
+        default: true
+      run-secrets:
+        description: Scan the history for secrets with gitleaks.
+        type: boolean
+        default: true
+      run-dependencies:
+        description: Run `npm audit --audit-level=high`.
+        type: boolean
+        default: true
+      run-semgrep:
+        description: Run Semgrep.
+        type: boolean
+        default: true
+      run-ai-review:
+        description: Run the gatekeeper agent after the jobs above pass.
+        type: boolean
+        default: true
+      semgrep-config:
+        description: Value passed to `semgrep scan --config`.
+        type: string
+        default: p/default
+      fail-on:
+        description: >-
+          `critical` fails the AI review only on critical findings (start here).
+          `changes-requested` also fails when the judge requests changes.
+        type: string
+        default: critical
+      model:
+        description: Anthropic model the gatekeeper runs on, as provider/model.
+        type: string
+        default: anthropic/claude-sonnet-5-5
+    secrets:
+      model-api-key:
+        description: Anthropic API key. Required when run-ai-review is true.
+        required: false
+      gitleaks-license:
+        description: Gitleaks license key, needed only for organization-owned repositories.
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  # The kit version released with this workflow; release-please bumps it.
+  KIT_VERSION: 4.3.5 # x-release-please-version
+
+jobs:
+  checks:
+    if: inputs.run-checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint --if-present
+      - run: npm test --if-present
+
+  secrets:
+    if: inputs.run-secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLEAKS_LICENSE: ${{ secrets.gitleaks-license }}
+
+  dependencies:
+    if: inputs.run-dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm audit --audit-level=high
+
+  semgrep:
+    if: inputs.run-semgrep
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062 # 1.187.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          SEMGREP_CONFIG: ${{ inputs.semgrep-config }}
+        run: semgrep scan --config "$SEMGREP_CONFIG" --error --metrics=off
+
+  ai-review:
+    # Spend model tokens only after the cheap checks pass (a job turned off by its
+    # input counts as passed), and never on drafts.
+    needs: [checks, secrets, dependencies, semgrep]
+    if: >-
+      ${{ !cancelled() && inputs.run-ai-review
+      && github.event.pull_request.draft == false
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: review-gate-ai-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write # PR comments go through the issues API
+    steps:
+      - name: Check the inputs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FAIL_ON: ${{ inputs.fail-on }}
+          HAS_KEY: ${{ secrets.model-api-key != '' }}
+        run: |
+          if [ "$EVENT_NAME" != pull_request ]; then
+            echo "::error::review-gate runs only on pull_request events (got $EVENT_NAME)"; exit 1
+          fi
+          case "$FAIL_ON" in critical|changes-requested) ;; *)
+            echo "::error::fail-on must be critical or changes-requested (got $FAIL_ON)"; exit 1 ;;
+          esac
+          if [ "$HAS_KEY" != true ]; then
+            echo "::error::pass the model-api-key secret, or set run-ai-review: false"; exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false # keep the token out of .git/config
+      - name: Freeze the review patch
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mkdir -p .gate
+          git diff --no-color --diff-filter=d "$BASE_SHA"...HEAD -- . \
+            ':(exclude,glob)**/package-lock.json' ':(exclude,glob)**/yarn.lock' ':(exclude,glob)**/pnpm-lock.yaml' \
+            > .gate/review.patch
+          git diff --name-only --diff-filter=D "$BASE_SHA"...HEAD > .gate/deleted.txt
+          if [ ! -s .gate/review.patch ]; then
+            git diff --no-color "$BASE_SHA"...HEAD > .gate/review.patch
+          fi
+      - name: Use the base branch's agent config
+        # The PR could change the agents, their permissions, or AGENTS.md, through any
+        # project config or instruction file OpenCode loads (opencode.json, opencode.jsonc,
+        # .opencode/, CLAUDE.md, .claude/ and .agents/ skills).
+        # Review it with the configuration already on the base branch; a file the base
+        # lacks is deleted. Also drop any outcome file the PR carries.
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          for p in .opencode opencode.json opencode.jsonc AGENTS.md CLAUDE.md .claude .agents; do
+            rm -rf "$p"
+            git checkout "$BASE_SHA" -- "$p" 2>/dev/null || true
+          done
+          rm -f .gate/outcome.txt
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - name: Install the review kit
+        # The gatekeeper and review agents come from the published kit at a pinned
+        # version, not from the repository. npx runs outside the checkout against the
+        # public registry, so the PR's .npmrc and package.json cannot redirect it.
+        # --target v1 matches the pinned OpenCode action below.
+        env:
+          npm_config_registry: https://registry.npmjs.org/
+          npm_config_ignore_scripts: 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          npx --yes "agents-opencode@$KIT_VERSION" --project "$GITHUB_WORKSPACE" --target v1
+          test -f "$GITHUB_WORKSPACE/.opencode/agents/gatekeeper.md" \
+            || { echo "::error::agents-opencode@$KIT_VERSION installed no gatekeeper agent"; exit 1; }
+      - uses: anomalyco/opencode/github@f4e363c8295fa90a03dddc451882fffe8fbce357 # v1.19.6
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.model-api-key }}
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          model: ${{ inputs.model }}
+          agent: gatekeeper
+          use_github_token: true
+          prompt: Run the review gate on this pull request.
+      - name: Fail on review findings
+        env:
+          FAIL_ON: ${{ inputs.fail-on }}
+        run: |
+          if ! grep -Eq '^outcome: *(approve|approve-with-comments|changes-requested) *$' .gate/outcome.txt 2>/dev/null \
+            || ! grep -Eq '^critical: *[0-9]+ *$' .gate/outcome.txt \
+            || [ "$(grep -c . .gate/outcome.txt)" -ne 2 ]; then
+            echo "::error::review produced no valid outcome file"
+            exit 1
+          fi
+          cat .gate/outcome.txt
+          if grep -Eq '^critical: *0*[1-9]' .gate/outcome.txt; then
+            echo "::error::critical review findings"
+            exit 1
+          fi
+          if [ "$FAIL_ON" = changes-requested ] && grep -Eq '^outcome: *changes-requested *$' .gate/outcome.txt; then
+            echo "::error::review requested changes"
+            exit 1
+          fi

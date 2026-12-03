@@ -55,8 +55,8 @@ for an ad-hoc scope. See [Review gate](/review-gate/).
 
 ## gatekeeper
 
-The CI runner for `templates/ci/review-gate.yml`. It dispatches the risk-tiered lenses
-(and the judge when 3 or more run) on a pull request and writes `.gate/outcome.txt`.
+The CI runner for the kit's reusable `review-gate` workflow. It dispatches the risk-tiered
+lenses (and the judge when 3 or more run) on a pull request and writes `.gate/outcome.txt`.
 Its permissions, not its prompt, keep a hostile diff contained: no shell, no web
 access, and `.gate/outcome.txt` is the only file it may edit. Locally, use `/review-gate` instead.
 

@@ -62,10 +62,18 @@ The flow for each batch of changes is plan → freeze → review → pass → co
 #   ## Checks              -> - run: npm test / - expect: exit 0
 npm run gate:freeze   # freeze the staged diff (.gate/diff.patch + .gate/manifest.json)
 # Tier 1 (`npm run doctor`) and the Tier 2 review lenses run against the frozen diff
-npm run gate:lens -- --name security --verdict PASS --findings 0   # repeat per lens
+npm run gate:lens -- --name security --verdict PASS --findings 0 --model opus --report r.md   # per lens
 npm run gate:pass -- --verdict PASS --lenses security,code
-git commit            # pre-commit verifies the pass; post-commit consumes the marker
+npm run gate:summary  # paste into the PR body; starts "Risk path: read the diff" when it applies
+git commit            # pre-commit verifies the pass when gate.required is set
 ```
+
+The agent records the lens evidence and the pass; the human step is the merge. The local
+hook is **opt-in**: it enforces the pass only where `git config gate.required true` is set,
+and otherwise prints a one-line reminder and allows the commit (CI is the enforcing gate).
+`gate:pass` and `gate:summary` refuse an inconsistent lens report: a PASS with an unfixed
+high or critical finding, a finding row with no `file:line` or failure scenario, a 0-finding
+PASS with no `checked:` line, or finding counts that do not match the report's rows.
 
 `gate:pass` requires an explicit `--verdict PASS` or `--verdict PASS-WITH-CAVEATS`.
 There is no default: if the flag is missing (for example `npm run gate:pass --verdict PASS`

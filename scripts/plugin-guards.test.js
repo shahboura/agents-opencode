@@ -192,6 +192,27 @@ async function main() {
     'rg --ignore-file .env secret src/',
     'if true; then rg secret .env; fi',
     'node "--env-file=server.key" -p process.env',
+    // #141 residuals that are blocked. Quoted and read-write redirects, and a
+    // redirect after an apostrophe the shell ignores.
+    "cat <'./.env'",
+    'wc <>.env',
+    "# it's\nsort < .env",
+    // Quotes splitting one word (shell quote removal).
+    'cat .""env',
+    'cat < .e"nv"',
+    // Quoted backticks around a listed read verb.
+    'cat "`echo .env`"',
+    'x="`cat .env`"',
+    // Obfuscated interpreter names and more interpreters.
+    "p'ython' -c \"open('.env')\"",
+    "py.exe -c \"open('.env')\"",
+    "pypy3 -c \"open('.env')\"",
+    "php -r \"echo file_get_contents('.env');\"",
+    "lua5.4 -e \"io.open('.env')\"",
+    "luajit -e \"io.open('.env')\"",
+    // Deliberate fail-closed trade-off (as for node): a command that runs an
+    // interpreter is scanned whole.
+    'cp .env.example .env && php artisan key:generate',
   ];
   const shellAllowed = [
     'echo .env',
@@ -248,6 +269,36 @@ async function main() {
     'rg -g "*.ts" "server.key" src/',
     'rg --glob "*.ts" "server.key" src/',
     'rg --type ts "process.env" src/',
+    // #141: quote removal and new interpreters must not block read-only use.
+    'cat "src/a b.ts"',
+    "git commit -m 'docs: block `sort < .env`'",
+    'php -v',
+    'py --version',
+  ];
+  // #141 known limitations: the guard does not evaluate the shell, so these
+  // still bypass it. Both docs list them (evals/headless.md and the
+  // troubleshooting page: "use a sandbox").
+  const knownBypasses = [
+    // Computed paths: variables, `$(...)` output, nested `$(...)`.
+    'f=.env; cat $f',
+    'cat $(echo .env)',
+    'x=$(cat $(echo y) .env)',
+    'cat .e*',
+    // Mixed quoting in a redirect target; redirects inside a `-c` body or a
+    // backtick body.
+    'sort < .e"nv"',
+    "bash -c 'wc -c < .env'",
+    'x="`sort < .env`"',
+    // Backslash escapes inside a word (kept as Windows path separators) and
+    // ANSI-C strings.
+    'cat .e\\nv',
+    "cat $'\\x2eenv'",
+    // Interpreter named through a variable; unlisted interpreters and readers.
+    "\"$PY\" -c \"open('.env')\"",
+    "echo 'puts [read [open .env]]' | tclsh",
+    'nl .env',
+    // Shell aliases and functions.
+    'alias c=cat; c .env',
   ];
   for (const command of shellBlocked) {
     assert(
@@ -267,6 +318,12 @@ async function main() {
     assert(
       !readGuardError('shell', { input: { args: { command } } }),
       `Expected v2 shell command allowed: ${command}`
+    );
+  }
+  for (const command of knownBypasses) {
+    assert(
+      !readGuardError('bash', { args: { command } }),
+      `Documented bypass now blocks; move it to shellBlocked and update the known-limitations docs: ${command}`
     );
   }
   // An unterminated quote followed by backslashes must stay linear; an

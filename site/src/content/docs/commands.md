@@ -25,8 +25,9 @@ argument to scope the task: `/command-name [argument]`.
 | `/blog-post` | Write a blog post |
 | `/content-review` | Score and critique content quality |
 
-`/review-gate` is the local early warning. The enforcing copy runs in CI from
-`templates/ci/review-gate.yml`; see [Review gate](/review-gate/).
+`/review-gate` is the local early warning. The enforcing copy runs in CI through the
+kit's reusable workflow (`npx agents-opencode --ci` writes the caller); see
+[Review gate](/review-gate/#ci-enforcing).
 
 ## Skills
 

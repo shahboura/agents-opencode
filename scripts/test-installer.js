@@ -8,6 +8,7 @@ const { execFileSync } = require('child_process');
 const { isUnsafeBackupKey, pruneRemovedSkills } = require('./lib/file-ops.js');
 const configMutator = require('./lib/config-mutator.js');
 const opencodeTarget = require('./lib/opencode-target.js');
+const ciCaller = require('./lib/ci-caller.js');
 
 const repoRoot = process.cwd();
 const installScript = path.join(repoRoot, 'install.js');
@@ -1160,6 +1161,108 @@ function testLegacyGlobalInstallWarning(tmpRoot) {
   assert(!plainOutput.includes('will NOT see'), 'No legacy warning when the resolved and legacy dirs coincide');
 }
 
+// --ci writes the thin caller of the reusable workflow, pinned to this release.
+const packageVersion = readJson(path.join(repoRoot, 'package.json')).version;
+const callerRel = path.join('.github', 'workflows', 'review-gate.yml');
+
+function callerAt(ref) {
+  return ciCaller.render(ciCaller.readTemplate(repoRoot), ref);
+}
+
+function runInstallerExpectingFailure(args, options = {}) {
+  try {
+    runInstaller(args, options);
+  } catch (err) {
+    return String(err.stdout || '') + String(err.stderr || '');
+  }
+  throw new Error(`installer should fail for: ${args.join(' ')}`);
+}
+
+function testCiFlagWritesCallerOnly(tmpRoot) {
+  const projectDir = path.join(tmpRoot, 'ci-only');
+  createDir(projectDir);
+  const output = runInstaller(['--ci'], { cwd: projectDir });
+  const written = fs.readFileSync(path.join(projectDir, callerRel), 'utf8');
+  assert(written === callerAt(`v${packageVersion}`), '--ci should write the template pinned to this release');
+  assert(!written.includes('x-release-please'), 'the release-please annotation must not reach users');
+  assert(output.includes('review-gate / ai-review'), '--ci should print the required status checks');
+  assert(/dependabot/i.test(output), '--ci should recommend Dependabot for the pinned ref');
+  assert(!fs.existsSync(path.join(projectDir, '.opencode')), '--ci alone must not install the kit');
+}
+
+function testCiWithProjectInstallsAndWrites(tmpRoot) {
+  const projectDir = path.join(tmpRoot, 'ci-project');
+  createDir(projectDir);
+  runInstaller(['--project', '.', '--ci'], { cwd: projectDir });
+  assert(fs.existsSync(path.join(projectDir, '.opencode', 'agents', 'gatekeeper.md')), '--project --ci should install the kit');
+  assert(fs.existsSync(path.join(projectDir, callerRel)), '--project --ci should write the caller');
+}
+
+function testCiNeverOverwrites(tmpRoot) {
+  const projectDir = path.join(tmpRoot, 'ci-existing');
+  createDir(path.join(projectDir, '.github', 'workflows'));
+  const own = 'name: my-own-gate\n';
+  fs.writeFileSync(path.join(projectDir, callerRel), own);
+  const output = runInstaller(['--ci'], { cwd: projectDir });
+  assert(/already exists/.test(output), '--ci should say the file exists');
+  runInstaller(['--project', '.', '--ci'], { cwd: projectDir });
+  assert(fs.readFileSync(path.join(projectDir, callerRel), 'utf8') === own, '--ci must never overwrite an existing workflow');}
+
+function testUpdateRefreshesUnchangedCaller(tmpRoot) {
+  const projectDir = path.join(tmpRoot, 'ci-update');
+  createDir(projectDir);
+  runInstaller(['--project', '.'], { cwd: projectDir });
+  createDir(path.join(projectDir, '.github', 'workflows'));
+  // A CRLF checkout of an installer-written file still counts as unchanged.
+  fs.writeFileSync(path.join(projectDir, callerRel), callerAt('v0.0.1').replace(/\n/g, '\r\n'));
+  const output = runInstaller(['--update', '--project', '.'], { cwd: projectDir });
+  assert(fs.readFileSync(path.join(projectDir, callerRel), 'utf8') === callerAt(`v${packageVersion}`), '--update should move an unchanged caller to this release');
+  assert(/now pins/.test(output), '--update should report the new ref');
+
+  // A caller an older release wrote from a different template, then bumped by
+  // Dependabot (ref only), is still the installer's and gets this template.
+  const olderTemplate = ciCaller.readTemplate(repoRoot).replace('name: review-gate', '# older wording\nname: review-gate');
+  const bumped = ciCaller.render(olderTemplate, 'v0.0.1').replace('review-gate.yml@v0.0.1', 'review-gate.yml@v0.0.2');
+  fs.writeFileSync(path.join(projectDir, callerRel), bumped);
+  runInstaller(['--update', '--project', '.'], { cwd: projectDir });
+  assert(fs.readFileSync(path.join(projectDir, callerRel), 'utf8') === callerAt(`v${packageVersion}`), '--update should refresh a caller written from an older template');
+}
+
+function testUpdateLeavesUserOwnedCallers(tmpRoot) {
+  const projectDir = path.join(tmpRoot, 'ci-update-owned');
+  createDir(projectDir);
+  runInstaller(['--project', '.'], { cwd: projectDir });
+  createDir(path.join(projectDir, '.github', 'workflows'));
+  const target = path.join(projectDir, callerRel);
+  const cases = [
+    ['an edited caller', callerAt('v0.0.1').replace('jobs:', '# local note\njobs:')],
+    ['a SHA pin', callerAt('0123456789abcdef0123456789abcdef01234567')],
+    ['a newer tag', callerAt('v999.0.0')],
+    ['a branch ref', callerAt('main')],
+  ];
+  for (const [label, text] of cases) {
+    fs.writeFileSync(target, text);
+    runInstaller(['--update', '--project', '.'], { cwd: projectDir });
+    assert(fs.readFileSync(target, 'utf8') === text, `--update must leave ${label} unchanged`);
+  }
+
+  // --update without --ci never creates the file.
+  fs.rmSync(target);
+  runInstaller(['--update', '--project', '.'], { cwd: projectDir });
+  assert(!fs.existsSync(target), '--update without --ci must not create the caller');
+  runInstaller(['--update', '--project', '.', '--ci'], { cwd: projectDir });
+  assert(fs.existsSync(target), '--update --ci should create a missing caller');
+}
+
+function testCiRejectsGlobalAndUninstall(tmpRoot) {
+  const projectDir = path.join(tmpRoot, 'ci-reject');
+  createDir(projectDir);
+  assert(/--ci and --uninstall/.test(runInstallerExpectingFailure(['--ci', '--uninstall'], { cwd: projectDir })), '--ci --uninstall should be refused');
+  assert(/project workflow/.test(runInstallerExpectingFailure(['--ci', '--global'], { cwd: projectDir })), '--ci --global should be refused');
+  assert(/project workflow/.test(runInstallerExpectingFailure(['--ci', '--all'], { cwd: projectDir })), '--ci --all should be refused on install');
+  assert(!fs.existsSync(path.join(projectDir, callerRel)), 'a refused --ci writes nothing');
+}
+
 function main() {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-opencode-installer-'));
 
@@ -1205,6 +1308,12 @@ function main() {
     testGlobalRespectsXdgConfigHome(tmpRoot);
     testGlobalFallsBackOnInvalidXdgConfigHome(tmpRoot);
     testLegacyGlobalInstallWarning(tmpRoot);
+    testCiFlagWritesCallerOnly(tmpRoot);
+    testCiWithProjectInstallsAndWrites(tmpRoot);
+    testCiNeverOverwrites(tmpRoot);
+    testUpdateRefreshesUnchangedCaller(tmpRoot);
+    testUpdateLeavesUserOwnedCallers(tmpRoot);
+    testCiRejectsGlobalAndUninstall(tmpRoot);
 
     console.log('✅ Installer lifecycle tests passed');
   } catch (err) {

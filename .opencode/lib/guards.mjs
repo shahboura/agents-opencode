@@ -121,7 +121,9 @@ const GUARDED_PATH_KEYS = new Map([
 // Shell tools can read the same files the `read` guard blocks, and `--auto`
 // approves `ask`-level shell commands. This covers direct forms (wrappers,
 // absolute paths, and direct interpreter references) but stays best-effort:
-// encoded or computed paths and aliases still bypass. It is not a sandbox.
+// encoded or computed paths, variable-named interpreters, unlisted
+// interpreters, and aliases still bypass (pinned as `knownBypasses` in
+// scripts/plugin-guards.test.js; see evals/headless.md). It is not a sandbox.
 const SHELL_TOOLS = new Set(['bash', 'shell']);
 const NEW_READER_VERBS = new Set(['rg', 'bat', 'xxd', 'base64', 'od', 'strings']);
 const SHELL_READ_VERBS = new Set(['cat', 'head', 'tail', 'less', 'more', 'source', '.', 'grep', 'awk', 'sed', 'rg', 'bat', 'xxd', 'base64', 'od', 'strings']);
@@ -131,7 +133,7 @@ const SHELL_COPY_VERBS = new Set(['cp', 'mv', 'ln', 'tee', 'dd']);
 // Interpreters can read any file from code, so a blocked path anywhere in the
 // command is treated as a read. This catches `python -c` and heredocs; encoded
 // or computed paths still bypass (best-effort guard, not a sandbox).
-const SHELL_INTERPRETER_VERBS = new Set(['python', 'python3', 'node', 'nodejs', 'perl', 'ruby', 'deno', 'bun']);
+const SHELL_INTERPRETER_VERBS = new Set(['python', 'python3', 'py', 'pypy', 'node', 'nodejs', 'perl', 'ruby', 'deno', 'bun', 'php', 'lua', 'luajit']);
 // Commands that run another command; the interpreter can sit after them.
 const SHELL_WRAPPERS = new Set(['sudo', 'env', 'command', 'nohup', 'time', 'exec']);
 
@@ -148,8 +150,11 @@ function resolveShellCommand(payload) {
 function normalizeShellToken(token) {
   const assignment = token.match(/^-{1,2}[^=]+=(.+)$/);
   const value = assignment ? assignment[1] : token;
+  // Shell quote removal: `.""env`, `"."env` and `p'ython'` name the same word
+  // as `.env` and the python interpreter. Backslashes inside a word are kept:
+  // they are path separators in Windows paths (`C:\certs\ca.pem`).
   return value
-    .replace(/^['"]|['"]$/g, '')
+    .replace(/['"]/g, '')
     .replace(/^\\/, '')
     .replace(/[*?[\]{}]/g, '');
 }
@@ -374,7 +379,7 @@ function shellGuardError(payload) {
   // next command, so an interpreter after it still counts.
   const isInterpreter = (word) =>
     SHELL_INTERPRETER_VERBS.has(
-      normalizeShellToken(word).split(/[/\\]/).pop()?.toLowerCase().replace(/[0-9.]+$/, '') || '',
+      normalizeShellToken(word).split(/[/\\]/).pop()?.toLowerCase().replace(/\.exe$/, '').replace(/[0-9.]+$/, '') || '',
     );
   const hasInterpreter = splitShellSegments(command).some((segment) => {
     const words = segment.trim().split(/\s+/).filter(Boolean);
