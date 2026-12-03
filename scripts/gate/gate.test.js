@@ -1172,12 +1172,13 @@ function testReviewPatchFallsBackWhenFilteredEmpty() {
   }
 }
 
-// The review excludes are copied into the /review-gate command and the CI
-// template (they run where this script is not installed); keep them in step.
+// The review excludes are copied into the /review-gate command, the reusable CI
+// workflow, and its self-hosted copy in templates/ci/README.md (they run where
+// this script is not installed); keep them in step.
 function testReviewExcludesMatchCopies() {
   const { REVIEW_EXCLUDES } = require('./freeze.js');
   const root = path.join(__dirname, '..', '..');
-  for (const rel of ['.opencode/commands/review-gate.md', 'templates/ci/review-gate.yml']) {
+  for (const rel of ['.opencode/commands/review-gate.md', '.github/workflows/review-gate.yml', 'templates/ci/README.md']) {
     const text = fs.readFileSync(path.join(root, rel), 'utf8');
     for (const spec of REVIEW_EXCLUDES) {
       assert(text.includes(spec), `${rel} is missing the review exclude ${spec}`);

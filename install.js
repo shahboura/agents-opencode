@@ -18,6 +18,7 @@ const pathsMod = require('./scripts/lib/paths.js');
 const fileOps = require('./scripts/lib/file-ops.js');
 const configMutator = require('./scripts/lib/config-mutator.js');
 const opencodeTarget = require('./scripts/lib/opencode-target.js');
+const ciCaller = require('./scripts/lib/ci-caller.js');
 
 const PACKAGE_NAME = 'agents-opencode';
 const BACKUP_DIR = '.backups';
@@ -965,6 +966,7 @@ function parseArgs(argv) {
         status: false,
         version: false,
         help: false,
+        ci: false,
     };
 
     const args = argv.slice();
@@ -1025,6 +1027,9 @@ function parseArgs(argv) {
             }
             case '--status':
                 parsed.status = true;
+                break;
+            case '--ci':
+                parsed.ci = true;
                 break;
             case '-v':
             case '--version':
@@ -1102,6 +1107,13 @@ LIFECYCLE OPTIONS:
     --all                       Target both global and project scopes (for update/uninstall)
     --status                    Show whether global/project installations are detected
 
+CI OPTIONS:
+    --ci                        Write .github/workflows/review-gate.yml, a thin caller of the
+                                kit's reusable review-gate workflow pinned to this release.
+                                Never overwrites an existing file. Alone it writes only the
+                                caller (current directory); with --project it also installs.
+                                --update moves the pinned ref of a caller the installer wrote.
+
 GENERAL:
     -v, --version               Show version information
     -h, --help                  Show this help message
@@ -1117,6 +1129,8 @@ EXAMPLES:
     node install.js --uninstall --global        # uninstall global scope
     node install.js --uninstall --all           # uninstall both scopes
     node install.js --status
+    node install.js --project . --ci             # install and write the CI caller
+    node install.js --ci                         # write only the CI caller
     npx agents-opencode --global
 
 INSTALLATION LOCATIONS:
@@ -1136,6 +1150,106 @@ NOTES:
 For more information, visit: https://github.com/shahboura/agents-opencode
 `);
     process.exit(exitCode);
+}
+
+function readPackageVersion(sourceDir) {
+    const packageData = fileOps.readJsonFile(path.join(sourceDir, 'package.json'), 'package.json', warning);
+    return packageData && typeof packageData.version === 'string' ? packageData.version : null;
+}
+
+function printCiNextSteps() {
+    info('\n🔒 Make the review gate enforcing:');
+    let step = 0;
+    ciCaller.branchProtectionSteps().forEach(function (line) {
+        if (line.startsWith(' ')) {
+            info(line);
+        } else {
+            step += 1;
+            info(step + '. ' + line);
+        }
+    });
+}
+
+/**
+ * Write or refresh the thin CI caller in projectDir.
+ * write: create the file when it is missing (--ci); an existing file is never
+ * overwritten. refresh: move the pinned ref of a file the installer wrote to
+ * this release's tag (--update).
+ */
+function handleCiCaller(sourceDir, projectDir, options) {
+    if (!options.write && !fs.existsSync(path.join(projectDir, ciCaller.TARGET_PATH))) {
+        return true;
+    }
+    const version = readPackageVersion(sourceDir);
+    if (!version) {
+        if (!options.write) {
+            warning('CI caller not refreshed: package.json has no version.');
+            return true;
+        }
+        error('Cannot pin the CI caller: package.json has no version.');
+        return false;
+    }
+    let template;
+    try {
+        template = ciCaller.readTemplate(sourceDir);
+    } catch (err) {
+        // Only an explicit --ci fails on this; an update's refresh is best effort.
+        if (options.write) {
+            error(err.message);
+            return false;
+        }
+        warning(`CI caller not refreshed: ${err.message}`);
+        return true;
+    }
+    const rel = ciCaller.TARGET_PATH.split(path.sep).join('/');
+
+    if (options.refresh) {
+        let refreshed;
+        try {
+            refreshed = ciCaller.refreshCaller(projectDir, template, version);
+        } catch (err) {
+            if (options.write) {
+                error(`Cannot refresh ${rel}: ${err.message}`);
+                return false;
+            }
+            warning(`CI caller not refreshed: ${err.message}`);
+            return true;
+        }
+        switch (refreshed.status) {
+            case 'missing':
+                break;
+            case 'updated':
+                success(`CI caller ${rel} now pins ${refreshed.ref}.`);
+                return true;
+            case 'current':
+                info(`CI caller ${rel} already pins ${refreshed.ref}.`);
+                return true;
+            case 'pinned':
+                info(`CI caller ${rel} pins ${refreshed.ref}; left as is.`);
+                return true;
+            default:
+                warning(`${rel} differs from what the installer writes; left unchanged. Compare it with templates/ci/review-gate.yml in the package.`);
+                return true;
+        }
+    }
+    if (!options.write) {
+        return true;
+    }
+
+    let written;
+    try {
+        written = ciCaller.writeCaller(projectDir, template, version);
+    } catch (err) {
+        error(`Cannot write ${rel}: ${err.message}`);
+        return false;
+    }
+    if (written.status !== 'written') {
+        warning(`${rel} already exists; left unchanged. Run --update to refresh the pinned ref of a file the installer wrote.`);
+        return true;
+    }
+    success(`Wrote ${rel} (pins ${written.ref}).`);
+    printCiNextSteps();
+    return true;
 }
 
 function main() {
@@ -1189,6 +1303,29 @@ function main() {
         process.exit(1);
     }
 
+    if (parsed.ci) {
+        if (parsed.uninstall) {
+            error('Cannot combine --ci and --uninstall; remove .github/workflows/review-gate.yml by hand.');
+            process.exit(1);
+        }
+        // Installs take one scope, so --ci with --global or --all installs nothing
+        // the caller belongs to; updates accept --all, which includes the project.
+        const globalOnly = parsed.update
+            ? parsed.global && parsed.project === null && !parsed.all
+            : parsed.global || parsed.all;
+        if (globalOnly) {
+            error('--ci writes a project workflow: use it with --project [DIR], --update in a project, or alone.');
+            process.exit(1);
+        }
+        // --ci alone writes only the caller, into the current directory.
+        if (!parsed.update && parsed.project === null) {
+            if (!handleCiCaller(sourceDir, process.cwd(), { write: true, refresh: false })) {
+                process.exit(1);
+            }
+            return;
+        }
+    }
+
     if (parsed.uninstall) {
         const scopes = getRequestedScopes(parsed, 'uninstall', sourceConfig);
         for (var i = 0; i < scopes.length; i++) {
@@ -1234,6 +1371,12 @@ function main() {
                     targetRequested: parsed.target,
             });
             if (!ok2) {
+                process.exit(1);
+            }
+        }
+
+        if (scopes.indexOf('project') !== -1 || parsed.ci) {
+            if (!handleCiCaller(sourceDir, parsed.project || process.cwd(), { write: parsed.ci, refresh: true })) {
                 process.exit(1);
             }
         }
@@ -1287,6 +1430,9 @@ function main() {
             targetRequested: parsed.target,
         });
         if (!ok4) {
+            process.exit(1);
+        }
+        if (parsed.ci && !handleCiCaller(sourceDir, parsed.project || process.cwd(), { write: true, refresh: false })) {
             process.exit(1);
         }
     }

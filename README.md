@@ -44,9 +44,10 @@ opencode                          # start the TUI
 /review-gate                      # review the staged change before you commit
 ```
 
-For enforcement, copy [`templates/ci/review-gate.yml`](./templates/ci/review-gate.yml) to
-`.github/workflows/` and follow [`templates/ci/README.md`](./templates/ci/README.md) to make
-its jobs required checks.
+For enforcement, run `npx agents-opencode --ci`. It writes
+`.github/workflows/review-gate.yml`, a thin caller of the kit's reusable workflow pinned to
+this release, and prints the branch-protection steps; see
+[`templates/ci/README.md`](./templates/ci/README.md) for its inputs and the self-hosted copy.
 
 **What it writes:** the kit's `.opencode/` tree (agents, commands, skills, instructions,
 plugin helpers) into the OpenCode config dir (`$XDG_CONFIG_HOME/opencode/` or
