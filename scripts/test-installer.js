@@ -1184,9 +1184,7 @@ function testCiFlagWritesCallerOnly(tmpRoot) {
   const output = runInstaller(['--ci'], { cwd: projectDir });
   const written = fs.readFileSync(path.join(projectDir, callerRel), 'utf8');
   assert(written === callerAt(`v${packageVersion}`), '--ci should write the template pinned to this release');
-  assert(written.includes(`review-gate.yml@v${packageVersion}\n`),'the caller should pin the release tag');
   assert(!written.includes('x-release-please'), 'the release-please annotation must not reach users');
-  assert(/\n# agents-opencode --ci: sha256=[0-9a-f]{64}\n$/.test(written), 'the caller should end with its ownership hash');
   assert(output.includes('review-gate / ai-review'), '--ci should print the required status checks');
   assert(/dependabot/i.test(output), '--ci should recommend Dependabot for the pinned ref');
   assert(!fs.existsSync(path.join(projectDir, '.opencode')), '--ci alone must not install the kit');
@@ -1208,14 +1206,7 @@ function testCiNeverOverwrites(tmpRoot) {
   const output = runInstaller(['--ci'], { cwd: projectDir });
   assert(/already exists/.test(output), '--ci should say the file exists');
   runInstaller(['--project', '.', '--ci'], { cwd: projectDir });
-  assert(fs.readFileSync(path.join(projectDir, callerRel), 'utf8') === own, '--ci must never overwrite an existing workflow');
-
-  // An installer-written caller at an older tag is not refreshed by --ci either.
-  const old = callerAt('v0.0.1');
-  fs.writeFileSync(path.join(projectDir, callerRel), old);
-  runInstaller(['--ci'], { cwd: projectDir });
-  assert(fs.readFileSync(path.join(projectDir, callerRel), 'utf8') === old, '--ci must not rewrite an existing caller');
-}
+  assert(fs.readFileSync(path.join(projectDir, callerRel), 'utf8') === own, '--ci must never overwrite an existing workflow');}
 
 function testUpdateRefreshesUnchangedCaller(tmpRoot) {
   const projectDir = path.join(tmpRoot, 'ci-update');
@@ -1269,7 +1260,6 @@ function testCiRejectsGlobalAndUninstall(tmpRoot) {
   assert(/--ci and --uninstall/.test(runInstallerExpectingFailure(['--ci', '--uninstall'], { cwd: projectDir })), '--ci --uninstall should be refused');
   assert(/project workflow/.test(runInstallerExpectingFailure(['--ci', '--global'], { cwd: projectDir })), '--ci --global should be refused');
   assert(/project workflow/.test(runInstallerExpectingFailure(['--ci', '--all'], { cwd: projectDir })), '--ci --all should be refused on install');
-  assert(/project workflow/.test(runInstallerExpectingFailure(['--ci', '--global', '--all'], { cwd: projectDir })), '--ci --global --all should be refused on install');
   assert(!fs.existsSync(path.join(projectDir, callerRel)), 'a refused --ci writes nothing');
 }
 

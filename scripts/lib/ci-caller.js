@@ -51,11 +51,6 @@ function refOf(text) {
     return match ? match[2] : null;
 }
 
-function isInstallerWritten(text) {
-    const match = MARKER_RE.exec(text);
-    return Boolean(match) && refOf(text) !== null && match[1] === bodyHash(text);
-}
-
 function tagFor(version) {
     return `v${version}`;
 }
@@ -99,7 +94,8 @@ function refreshCaller(projectDir, templateText, version) {
     }
     const existing = normalize(fs.readFileSync(target, 'utf8'));
     const ref = refOf(existing);
-    if (!isInstallerWritten(existing)) {
+    const marker = MARKER_RE.exec(existing);
+    if (!marker || !ref || marker[1] !== bodyHash(existing)) {
         return { status: 'edited', path: target, ref };
     }
     const wanted = tagFor(version);
@@ -113,28 +109,4 @@ function refreshCaller(projectDir, templateText, version) {
     return { status: 'updated', path: target, ref: wanted };
 }
 
-function branchProtectionSteps() {
-    return [
-        'Add the model key as a repository secret named ANTHROPIC_API_KEY',
-        '   (Settings > Secrets and variables > Actions), or edit the caller for your provider.',
-        'Commit .github/workflows/review-gate.yml and open a pull request so the checks run once.',
-        'Protect the default branch (Settings > Rules > Rulesets, or Settings > Branches):',
-        '   - require a pull request and at least one human approval;',
-        '   - require the status checks review-gate / checks, review-gate / secrets,',
-        '     review-gate / dependencies, review-gate / semgrep, and review-gate / ai-review;',
-        '   - require branches to be up to date; block force pushes and deletion;',
-        '   - allow no bypass, admins included.',
-        'Let Dependabot bump the pinned ref: add a github-actions entry to .github/dependabot.yml.',
-    ];
-}
-
-module.exports = {
-    TEMPLATE_PATH,
-    TARGET_PATH,
-    readTemplate,
-    render,
-    refOf,
-    writeCaller,
-    refreshCaller,
-    branchProtectionSteps,
-};
+module.exports = { TARGET_PATH, readTemplate, render, writeCaller, refreshCaller };

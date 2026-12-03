@@ -15,14 +15,11 @@ folder is a thin caller of it, pinned to a release.
    npx agents-opencode --ci
    ```
 
-   `--ci` writes `.github/workflows/review-gate.yml` pinned to the installed release,
-   never overwrites an existing file, and prints the steps below. Its last line is a
-   hash of the file with the pinned ref left out. `--update` moves the pinned tag only
-   while that hash still matches, so an edited or hand-copied file is left alone.
-2. Add an `ANTHROPIC_API_KEY` repository secret. For another provider, set the `model`
-   and `model-api-key-env` inputs and pass that key as `model-api-key`.
-3. Keep the pinned ref current with Dependabot (below). Pin a full commit SHA with the
-   version in a trailing comment if you want a moved tag to be unable to change what runs.
+   `--ci` never overwrites an existing file. The caller's last line is a hash of the
+   file with the pinned ref left out; `--update` moves the pinned tag only while that
+   hash matches, so an edited or hand-copied file is left alone.
+2. Add an `ANTHROPIC_API_KEY` repository secret.
+3. Keep the pinned ref current with Dependabot (below), or pin a full commit SHA.
 
 ## Inputs
 
@@ -36,23 +33,17 @@ Set them under `with:` in the caller.
 | `run-semgrep` | `true` | Semgrep. |
 | `run-ai-review` | `true` | The `gatekeeper` agent, after the jobs above pass. |
 | `semgrep-config` | `p/default` | `semgrep scan --config` value. |
-| `node-version` | `24` | Node.js for the `checks` job. |
 | `fail-on` | `critical` | `changes-requested` also fails when the judge requests changes. |
-| `model` | `anthropic/claude-sonnet-5-5` | Model the gatekeeper runs on. |
-| `model-api-key-env` | `ANTHROPIC_API_KEY` | Variable the provider reads the key from. |
-| `kit-version` | the workflow's release | Kit version the AI review installs. |
+| `model` | `anthropic/claude-sonnet-5-5` | Anthropic model the gatekeeper runs on. |
 
 Secrets: `model-api-key` (required while `run-ai-review` is on) and `gitleaks-license`
 (organization repositories only). If your stack is not npm, set `run-checks: false` and
-add your own lint and test job beside the call.
-
-The AI review installs the kit at a pinned version, so the reviewer's agents come from
-the kit and not from the pull request under review.
+add your own lint and test job beside the call. The AI review installs the kit at the
+workflow's release, so the reviewer's agents never come from the pull request.
 
 ## Dependabot
 
-Add a `github-actions` entry to `.github/dependabot.yml`. It bumps the caller's tag (or a
-SHA with its version comment) like any other action:
+Add a `github-actions` entry to `.github/dependabot.yml`; it bumps the caller's ref:
 
 ```yaml
 version: 2

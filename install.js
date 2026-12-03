@@ -1152,69 +1152,24 @@ For more information, visit: https://github.com/shahboura/agents-opencode
     process.exit(exitCode);
 }
 
-function readPackageVersion(sourceDir) {
-    const packageData = fileOps.readJsonFile(path.join(sourceDir, 'package.json'), 'package.json', warning);
-    return packageData && typeof packageData.version === 'string' ? packageData.version : null;
-}
-
-function printCiNextSteps() {
-    info('\n🔒 Make the review gate enforcing:');
-    let step = 0;
-    ciCaller.branchProtectionSteps().forEach(function (line) {
-        if (line.startsWith(' ')) {
-            info(line);
-        } else {
-            step += 1;
-            info(step + '. ' + line);
-        }
-    });
-}
-
 /**
  * Write or refresh the thin CI caller in projectDir.
  * write: create the file when it is missing (--ci); an existing file is never
  * overwritten. refresh: move the pinned ref of a file the installer wrote to
- * this release's tag (--update).
+ * this release's tag (--update). A refresh alone is best effort: its errors are
+ * warnings, so it never fails an update.
  */
 function handleCiCaller(sourceDir, projectDir, options) {
-    if (!options.write && !fs.existsSync(path.join(projectDir, ciCaller.TARGET_PATH))) {
-        return true;
-    }
-    const version = readPackageVersion(sourceDir);
-    if (!version) {
-        if (!options.write) {
-            warning('CI caller not refreshed: package.json has no version.');
-            return true;
-        }
-        error('Cannot pin the CI caller: package.json has no version.');
-        return false;
-    }
-    let template;
-    try {
-        template = ciCaller.readTemplate(sourceDir);
-    } catch (err) {
-        // Only an explicit --ci fails on this; an update's refresh is best effort.
-        if (options.write) {
-            error(err.message);
-            return false;
-        }
-        warning(`CI caller not refreshed: ${err.message}`);
-        return true;
-    }
     const rel = ciCaller.TARGET_PATH.split(path.sep).join('/');
+    if (!options.write && !fs.existsSync(path.join(projectDir, rel))) {
+        return true;
+    }
+    try {
+        const version = JSON.parse(fs.readFileSync(path.join(sourceDir, 'package.json'), 'utf8')).version;
+        if (typeof version !== 'string') throw new Error('package.json has no version');
+        const template = ciCaller.readTemplate(sourceDir);
 
-    if (options.refresh) {
-        let refreshed;
-        try {
-            refreshed = ciCaller.refreshCaller(projectDir, template, version);
-        } catch (err) {
-            if (options.write) {
-                error(`Cannot refresh ${rel}: ${err.message}`);
-                return false;
-            }
-            warning(`CI caller not refreshed: ${err.message}`);
-            return true;
-        }
+        const refreshed = options.refresh ? ciCaller.refreshCaller(projectDir, template, version) : { status: 'missing' };
         switch (refreshed.status) {
             case 'missing':
                 break;
@@ -1228,27 +1183,32 @@ function handleCiCaller(sourceDir, projectDir, options) {
                 info(`CI caller ${rel} pins ${refreshed.ref}; left as is.`);
                 return true;
             default:
-                warning(`${rel} differs from what the installer writes; left unchanged. Compare it with templates/ci/review-gate.yml in the package.`);
+                warning(`${rel} differs from what the installer writes; left unchanged.`);
                 return true;
         }
-    }
-    if (!options.write) {
-        return true;
-    }
+        if (!options.write) return true;
 
-    let written;
-    try {
-        written = ciCaller.writeCaller(projectDir, template, version);
+        const written = ciCaller.writeCaller(projectDir, template, version);
+        if (written.status !== 'written') {
+            warning(`${rel} already exists; left unchanged. --update refreshes the pinned ref of a file the installer wrote.`);
+            return true;
+        }
+        success(`Wrote ${rel} (pins ${written.ref}).`);
     } catch (err) {
+        if (!options.write) {
+            warning(`CI caller not refreshed: ${err.message}`);
+            return true;
+        }
         error(`Cannot write ${rel}: ${err.message}`);
         return false;
     }
-    if (written.status !== 'written') {
-        warning(`${rel} already exists; left unchanged. Run --update to refresh the pinned ref of a file the installer wrote.`);
-        return true;
-    }
-    success(`Wrote ${rel} (pins ${written.ref}).`);
-    printCiNextSteps();
+    info('\n🔒 Make the review gate enforcing (details: templates/ci/README.md in the package):');
+    info('1. Add the model key as the repository secret ANTHROPIC_API_KEY.');
+    info('2. Commit the workflow and open a pull request so the checks run once.');
+    info('3. Protect the default branch: require a pull request with one human approval, and the');
+    info('   checks review-gate / checks, review-gate / secrets, review-gate / dependencies,');
+    info('   review-gate / semgrep and review-gate / ai-review; block force pushes; allow no bypass.');
+    info('4. Let Dependabot bump the pinned ref: add a github-actions entry to .github/dependabot.yml.');
     return true;
 }
 

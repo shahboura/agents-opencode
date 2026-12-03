@@ -42,41 +42,22 @@ This page is the **canonical full spec**. `/review-gate` and the CI workflow fol
 ## CI (enforcing)
 
 The kit publishes a reusable workflow, `shahboura/agents-opencode/.github/workflows/review-gate.yml`.
-Your repository keeps a caller of about ten lines that pins it to a release:
+Your repository keeps a short caller that pins it to a release:
 
 ```bash
 npx agents-opencode --ci   # writes .github/workflows/review-gate.yml
 ```
 
-`--ci` never overwrites an existing file, and prints the branch-protection steps. Alone it
-writes only the caller; `--project . --ci` also installs the kit. `--update` moves the
-pinned tag to the new release only while the file is still what the installer wrote: an
-edited file, a SHA pin, a branch, or a newer tag is left alone.
+`--ci` never overwrites an existing file and prints the branch-protection steps. `--update`
+moves the pinned tag only while the file is still what the installer wrote. Keep the tag
+current with a Dependabot `github-actions` entry.
 
-The reusable workflow runs `checks` (lint and tests), `secrets` (gitleaks), `dependencies`
-(`npm audit`), and `semgrep`, then `ai-review`. `ai-review` restores the base branch's agent
-config, installs the kit at the workflow's own release with
-`npx agents-opencode@<version>`, and runs the `gatekeeper` agent. The reviewer's agents
-come from the kit, never from the pull request under review. A missing or malformed
-outcome fails the job.
+The workflow runs `checks`, `secrets` (gitleaks), `dependencies` (`npm audit`), and
+`semgrep`, then `ai-review`. `ai-review` installs the kit at the workflow's own release and
+runs the `gatekeeper` agent, so the reviewer's agents never come from the pull request. A
+missing or malformed outcome fails the job. `fail-on: changes-requested` tightens it.
 
-| Input | Default | Purpose |
-|---|---|---|
-| `run-checks`, `run-secrets`, `run-dependencies`, `run-semgrep`, `run-ai-review` | `true` | Turn a job off. Replace an off `checks` job with your stack's own job. |
-| `semgrep-config` | `p/default` | `semgrep scan --config` value. |
-| `node-version` | `24` | Node.js for the `checks` job. |
-| `fail-on` | `critical` | `changes-requested` also fails when the judge requests changes. |
-| `model`, `model-api-key-env` | `anthropic/claude-sonnet-5-5`, `ANTHROPIC_API_KEY` | Model and the variable its key goes in. |
-| `kit-version` | the workflow's release | Kit version the AI review installs. |
-
-Pass the key as the `model-api-key` secret. Organization repositories also pass
-`gitleaks-license`. The required status checks are named after the caller's job:
-`review-gate / checks`, `review-gate / secrets`, `review-gate / dependencies`,
-`review-gate / semgrep`, and `review-gate / ai-review`.
-
-Keep the pinned ref current with a Dependabot `github-actions` entry; it bumps the tag
-(or a SHA with its version comment) in the caller like any other action. To run the
-workflow without the kit's release, copy the full self-hosted version from
+Inputs, secrets, required check names, and a self-hosted copy are in
 `templates/ci/README.md`.
 
 ## Tier 1 - Automated Harness

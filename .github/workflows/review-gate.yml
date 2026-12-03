@@ -1,11 +1,5 @@
-# Reusable review gate for pull requests. Call it from a thin workflow in your
-# repository (templates/ci/review-gate.yml, or `npx agents-opencode --ci`):
-#
-#   jobs:
-#     review-gate:
-#       uses: shahboura/agents-opencode/.github/workflows/review-gate.yml@vX.Y.Z
-#       secrets:
-#         model-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+# Reusable review gate for pull requests, called from templates/ci/review-gate.yml
+# (`npx agents-opencode --ci` writes it).
 #
 # Deterministic jobs decide everything a script can decide. The AI review installs
 # the kit at a pinned version and runs its `gatekeeper` agent (no shell, no web,
@@ -42,10 +36,6 @@ on:
         description: Value passed to `semgrep scan --config`.
         type: string
         default: p/default
-      node-version:
-        description: Node.js version for the checks job.
-        type: string
-        default: '24'
       fail-on:
         description: >-
           `critical` fails the AI review only on critical findings (start here).
@@ -53,22 +43,12 @@ on:
         type: string
         default: critical
       model:
-        description: Model the gatekeeper runs on, as provider/model.
+        description: Anthropic model the gatekeeper runs on, as provider/model.
         type: string
         default: anthropic/claude-sonnet-5-5
-      model-api-key-env:
-        description: Environment variable the model provider reads its key from.
-        type: string
-        default: ANTHROPIC_API_KEY
-      kit-version:
-        description: >-
-          agents-opencode version the AI review installs. Leave empty to use the
-          version this workflow was released with.
-        type: string
-        default: ''
     secrets:
       model-api-key:
-        description: API key for the model provider. Required when run-ai-review is true.
+        description: Anthropic API key. Required when run-ai-review is true.
         required: false
       gitleaks-license:
         description: Gitleaks license key, needed only for organization-owned repositories.
@@ -79,7 +59,7 @@ permissions:
 
 env:
   # The kit version released with this workflow; release-please bumps it.
-  KIT_VERSION_DEFAULT: 4.3.5 # x-release-please-version
+  KIT_VERSION: 4.3.5 # x-release-please-version
 
 jobs:
   checks:
@@ -91,7 +71,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: ${{ inputs.node-version }}
+          node-version: '24'
           cache: npm
       - run: npm ci
       - run: npm run lint --if-present
@@ -154,8 +134,6 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           FAIL_ON: ${{ inputs.fail-on }}
-          KEY_ENV: ${{ inputs.model-api-key-env }}
-          KIT_VERSION_INPUT: ${{ inputs.kit-version }}
           HAS_KEY: ${{ secrets.model-api-key != '' }}
         run: |
           if [ "$EVENT_NAME" != pull_request ]; then
@@ -164,17 +142,9 @@ jobs:
           case "$FAIL_ON" in critical|changes-requested) ;; *)
             echo "::error::fail-on must be critical or changes-requested (got $FAIL_ON)"; exit 1 ;;
           esac
-          if ! printf '%s' "$KEY_ENV" | grep -Eqx '[A-Z][A-Z0-9_]*'; then
-            echo "::error::model-api-key-env must be an environment variable name"; exit 1
-          fi
           if [ "$HAS_KEY" != true ]; then
             echo "::error::pass the model-api-key secret, or set run-ai-review: false"; exit 1
           fi
-          version="${KIT_VERSION_INPUT:-$KIT_VERSION_DEFAULT}"
-          if ! printf '%s' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'; then
-            echo "::error::kit-version must be an exact version such as 5.0.0 (got $version)"; exit 1
-          fi
-          echo "KIT_VERSION=$version" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -221,17 +191,9 @@ jobs:
           npx --yes "agents-opencode@$KIT_VERSION" --project "$GITHUB_WORKSPACE" --target v1
           test -f "$GITHUB_WORKSPACE/.opencode/agents/gatekeeper.md" \
             || { echo "::error::agents-opencode@$KIT_VERSION installed no gatekeeper agent"; exit 1; }
-      - name: Expose the model key
-        env:
-          KEY_ENV: ${{ inputs.model-api-key-env }}
-          MODEL_API_KEY: ${{ secrets.model-api-key }}
-        run: |
-          case "$MODEL_API_KEY" in *[[:space:]]*)
-            echo "::error::model-api-key contains whitespace"; exit 1 ;;
-          esac
-          printf '%s=%s\n' "$KEY_ENV" "$MODEL_API_KEY" >> "$GITHUB_ENV"
       - uses: anomalyco/opencode/github@f4e363c8295fa90a03dddc451882fffe8fbce357 # v1.19.6
         env:
+          ANTHROPIC_API_KEY: ${{ secrets.model-api-key }}
           GITHUB_TOKEN: ${{ github.token }}
         with:
           model: ${{ inputs.model }}
