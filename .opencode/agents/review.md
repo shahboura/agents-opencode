@@ -82,17 +82,21 @@ not confirm.
 
 ## Lens output
 
-| ID | Severity | Location | Finding | Fix | Script? |
-|----|----------|----------|---------|-----|---------|
+| ID | Severity | Location | Finding | Scenario | Fix | Script? |
+|----|----------|----------|---------|----------|-----|---------|
 
 - **Severity**: `critical` (blocks: requirement miss, broken behavior, security, data
   loss), `high`, `medium`, `low`.
-- **Location**: `file:line` or a quoted hunk.
+- **Location**: `file:line`, required. A finding with no line is not reported.
+- **Scenario**: required. The concrete input or state that makes it fail ("fails when
+  the plan file is missing"). A finding with no failure scenario is not reported.
 - **Script?**: `yes` when a deterministic check (lint, grep, validator, test) could have
   caught it, else `no`. `yes` findings are candidates for a new check.
 
 End with `Verdict: PASS` (no critical or high) or `Verdict: FAIL`, then one line:
-`findings: <n>, script-catchable: <n>`. A clean lens returns `no findings — <reason>`.
+`findings: <n>, script-catchable: <n>`. `<n>` equals the number of table rows. A clean
+lens returns `no findings` plus a `checked: <files and concerns covered>` line: a bare
+"looks fine" is not a result, and the gate refuses a 0-finding PASS without it.
 
 ## Judge mode
 

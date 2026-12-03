@@ -111,9 +111,30 @@ the plan, and its lens brief - never the implementation reasoning.
 Each lens records hash-bound evidence before the gate can pass:
 
 ```bash
-npm run gate:lens -- --name code --verdict PASS --findings 3 --script-catchable 1   # repeat per lens
+npm run gate:lens -- --name code --verdict PASS --findings 3 --fixed 3 --high 0 \
+  --model sonnet --script-catchable 1 --report code-report.md   # repeat per lens
 npm run gate:pass -- --verdict PASS --lenses security,code
+npm run gate:summary   # markdown block for the PR body, also saved to .gate/summary.md
 ```
+
+The agent records the evidence and the pass; the human decision is the merge. Record
+first-round counts: `--findings` is what the lens raised, `--fixed` how many were fixed
+since, and `--high` the high or critical findings still open. `gate:pass` and
+`gate:summary` refuse an inconsistent report:
+
+- a PASS that lists an unfixed high or critical finding;
+- a finding row with no `file:line` location or no failure scenario;
+- a 0-finding PASS with no `checked:` line naming what the lens covered;
+- recorded finding counts that differ from the rows in the report.
+
+`gate:summary` prints the tier, then per lens the model, verdict, findings raised and
+fixed, and open high or critical count, plus any skipped-lens reason. When the diff touches
+a risk path it starts with `Risk path: read the diff` and the files; otherwise it says
+`No risk path: merge from summary`.
+
+The local pre-commit hook is opt-in: it enforces the pass only where
+`git config gate.required true` is set, and otherwise prints a one-line reminder and
+allows the commit. CI and the merge are the gate.
 
 `gate:lens` copies `stagedHash` from `.gate/manifest.json`. `gate:pass` refuses stale,
 malformed, or mislabelled evidence, any lens that recorded `FAIL`, and a non-trivial
@@ -299,8 +320,10 @@ Flow for each push:
 ```bash
 npm run gate:freeze                          # .gate/diff.patch + .gate/manifest.json
 # Tier 1 (npm run doctor) + Tier 2 lenses review the frozen diff
+npm run gate:lens -- --name <lens> ...       # per lens, see above
 npm run gate:pass -- --verdict PASS --lenses security,code
-git commit                                   # pre-commit verifies; post-commit consumes
+npm run gate:summary                         # paste into the PR body
+git commit            # pre-commit verifies when gate.required is set; post-commit consumes
 ```
 
 `gate:pass` requires an explicit `--verdict PASS` or `--verdict PASS-WITH-CAVEATS` —
