@@ -1052,16 +1052,26 @@ function testRecordPassBindsLensEvidence() {
 
     const symlinkTarget = path.join(tmp, 'outside.txt');
     fs.writeFileSync(symlinkTarget, 'do not touch\n');
-    fs.symlinkSync(symlinkTarget, path.join(gate, 'lens-evil.md'));
-    result = runNode(lensEvidence, ['--name', 'evil', '--verdict', 'PASS', '--findings', '0'], tmp, baseEnv());
-    assert(result.status === 1, 'gate:lens must refuse to write through a symlink');
-    assert(fs.readFileSync(symlinkTarget, 'utf8') === 'do not touch\n', 'a refused symlink must leave its target untouched');
+    let canSymlink = true;
+    try {
+      fs.symlinkSync(symlinkTarget, path.join(gate, 'lens-evil.md'));
+    } catch (err) {
+      // Windows without Developer Mode forbids symlinks; any other error is a real failure.
+      if (err.code !== 'EPERM' && err.code !== 'EACCES') throw err;
+      canSymlink = false;
+      console.log('  (skipped gate:lens symlink-refusal cases: symlinks not permitted here (EPERM/EACCES))');
+    }
+    if (canSymlink) {
+      result = runNode(lensEvidence, ['--name', 'evil', '--verdict', 'PASS', '--findings', '0'], tmp, baseEnv());
+      assert(result.status === 1, 'gate:lens must refuse to write through a symlink');
+      assert(fs.readFileSync(symlinkTarget, 'utf8') === 'do not touch\n', 'a refused symlink must leave its target untouched');
 
-    const danglingTarget = path.join(tmp, 'not-yet-created.txt');
-    fs.symlinkSync(danglingTarget, path.join(gate, 'lens-ghost.md'));
-    result = runNode(lensEvidence, ['--name', 'ghost', '--verdict', 'PASS', '--findings', '0'], tmp, baseEnv());
-    assert(result.status === 1, 'gate:lens must refuse a dangling symlink');
-    assert(!fs.existsSync(danglingTarget), 'a refused dangling symlink must not create its target');
+      const danglingTarget = path.join(tmp, 'not-yet-created.txt');
+      fs.symlinkSync(danglingTarget, path.join(gate, 'lens-ghost.md'));
+      result = runNode(lensEvidence, ['--name', 'ghost', '--verdict', 'PASS', '--findings', '0'], tmp, baseEnv());
+      assert(result.status === 1, 'gate:lens must refuse a dangling symlink');
+      assert(!fs.existsSync(danglingTarget), 'a refused dangling symlink must not create its target');
+    }
 
     for (const name of ['code', 'security']) {
       result = runNode(lensEvidence, ['--name', name, '--verdict', 'PASS', '--findings', '1', '--notes', 'checked the diff'], tmp, baseEnv());
