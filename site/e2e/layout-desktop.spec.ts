@@ -15,11 +15,11 @@ test.describe('landing layout — desktop', () => {
     expect(b!.x).toBeGreaterThan(a!.x + a!.width - 1);
   });
 
-  test('the four delivery stages are all present', async ({ page }) => {
+  test('the four kit stages are all present', async ({ page }) => {
     await page.goto('/');
     const panel = page.locator('.loop-panel');
     await expect(panel.locator('.loop-step')).toHaveCount(4);
-    for (const stage of ['Plan', 'Implement', 'Review', 'Document']) {
+    for (const stage of ['Specify', 'Build', 'Review', 'Enforce']) {
       await expect(panel.getByText(stage, { exact: true })).toBeVisible();
     }
   });

@@ -6,9 +6,11 @@ subtask: true
 
 # Architecture Review
 
-Review scope: $ARGUMENTS
+Review the scope below through the `architecture` lens, with no patch: the scope is the
+design description and any files it names. Use the checklist as what to flag, and the
+agent's lens output format.
 
-Validate a system or feature design for robustness and scalability.
+Scope: $ARGUMENTS
 
 ## What to Provide
 
@@ -28,14 +30,6 @@ Validate a system or feature design for robustness and scalability.
 - Observability: metrics, logs, tracing, SLOs, alerts
 - Operations: deployments, rollbacks, runbooks
 - Cost awareness and tradeoffs
-
-## Output Format
-
-- Summary
-- Key risks and mitigations
-- Architecture notes
-- Decisions/recommendations
-- Next steps
 
 ## Example
 

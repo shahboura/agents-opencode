@@ -67,6 +67,40 @@ function testValidFixturePasses(tmpRoot) {
   assert(result.status === 0, 'Expected valid fixture to pass agent validation');
 }
 
+function writeCommand(root, name, agent) {
+  const file = path.join(root, '.opencode', 'commands', `${name}.md`);
+  fs.writeFileSync(file, `---
+description: Test command
+agent: ${agent}
+subtask: false
+---
+
+# Test
+
+Do the thing.
+`);
+}
+
+// Built-in OpenCode agents are valid command targets; unknown names still fail.
+function testBuiltinCommandAgentPasses(tmpRoot) {
+  const fixture = path.join(tmpRoot, 'builtin-agent');
+  copyDirectory(path.join(fixturesRoot, 'valid'), fixture);
+  writeCommand(fixture, 'draft', 'build');
+  const result = runValidator(fixture);
+  assert(result.status === 0, `Expected a command targeting built-in 'build' to pass:
+${result.output}`);
+}
+
+function testUnknownCommandAgentFails(tmpRoot) {
+  const fixture = path.join(tmpRoot, 'unknown-agent');
+  copyDirectory(path.join(fixturesRoot, 'valid'), fixture);
+  writeCommand(fixture, 'draft', 'blogger');
+  const result = runValidator(fixture);
+  assert(result.status !== 0, 'Expected a command targeting an unknown agent to fail');
+  assert(result.output.includes("Unknown agent 'blogger'"), `Expected an unknown-agent error:
+${result.output}`);
+}
+
 function testAllowAllSkillPasses(tmpRoot) {
   const fixture = path.join(tmpRoot, 'allow-all-skill');
   copyDirectory(path.join(fixturesRoot, 'allow-all-skill'), fixture);
@@ -239,27 +273,6 @@ function testReadDenyBeforeAllowFails(tmpRoot) {
   );
 }
 
-// The pack shell allowlist order is load-bearing under last-match-wins:
-// wildcard first, then allows, then ask guards, then denies (denies win).
-function testPackShellAllowlistOrdering() {
-  for (const name of ['codebase', 'orchestrator', 'em-advisor']) {
-    const file = path.join(repoRoot, '.opencode', 'agents', `${name}.md`);
-    const frontmatter = frontmatterOf(fs.readFileSync(file, 'utf8'));
-    const permission = analyzePermission(frontmatter);
-    const bash = permissionChildBlock(permission.block, 'bash');
-    const entries = [...parseMapEntries(bash.block).entries()];
-
-    assert(entries.length > 0 && entries[0][0] === '*', `${name}: bash wildcard must be the first entry`);
-    const lastAllow = entries.map(([, effect]) => effect === 'allow').lastIndexOf(true);
-    const firstGuard = entries.findIndex(([key, effect]) => effect === 'ask' && key !== '*');
-    const firstDeny = entries.findIndex(([, effect]) => effect === 'deny');
-
-    assert(lastAllow !== -1 && firstGuard !== -1 && firstDeny !== -1, `${name}: expected allow, ask guard, and deny entries`);
-    assert(lastAllow < firstGuard, `${name}: ask guards must come after the allows`);
-    assert(firstGuard < firstDeny, `${name}: denies must come after the guards (last match wins)`);
-  }
-}
-
 function main() {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-opencode-validate-agents-'));
 
@@ -267,6 +280,8 @@ function main() {
     console.log('Running agent validator tests...');
     testValidFixturePasses(tmpRoot);
     testAllowAllSkillPasses(tmpRoot);
+    testBuiltinCommandAgentPasses(tmpRoot);
+    testUnknownCommandAgentFails(tmpRoot);
     testInlineSkillChildFails(tmpRoot);
     testIndentedPermissionPasses(tmpRoot);
     testUnknownSkillWarns(tmpRoot);
@@ -276,7 +291,6 @@ function main() {
     testScopedReadGrantPasses(tmpRoot);
     testDuplicateReadBlockFails(tmpRoot);
     testReadDenyBeforeAllowFails(tmpRoot);
-    testPackShellAllowlistOrdering();
     console.log('✅ Agent validator tests passed');
   } catch (err) {
     console.error('❌ Agent validator tests failed');

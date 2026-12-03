@@ -25,8 +25,8 @@ metadata:
 Run it against the VCS diff — it adapts to whatever language and tooling the
 repo uses by discovering the project's conventions first.
 
-Pre-change discovery (what exists, who calls it) → `codebase-discovery`; this
-skill starts from a diff.
+This skill starts from a diff; for pre-change discovery (what exists, who calls
+it), search the codebase directly.
 
 ## When to use me
 

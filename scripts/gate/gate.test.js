@@ -1120,8 +1120,106 @@ function testPlanPolicy() {
   }
 }
 
+// Lenses read review.patch: deletions and lockfiles are dropped from it, the
+// deleted paths are listed in deleted.txt, and diff.patch keeps everything.
+function testFreezeWritesReviewPatch() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-review-'));
+  try {
+    run('git', ['init', '-q'], { cwd: tmp });
+    run('git', ['config', 'user.email', 'test@example.com'], { cwd: tmp });
+    run('git', ['config', 'user.name', 'Test'], { cwd: tmp });
+    fs.writeFileSync(path.join(tmp, 'old.js'), 'module.exports = 1;\n');
+    run('git', ['add', '.'], { cwd: tmp });
+    run('git', ['commit', '-q', '-m', 'seed'], { cwd: tmp });
+
+    run('git', ['rm', '-q', 'old.js'], { cwd: tmp });
+    fs.writeFileSync(path.join(tmp, 'new.js'), 'module.exports = 2;\n');
+    fs.mkdirSync(path.join(tmp, 'pkg'));
+    fs.writeFileSync(path.join(tmp, 'pkg', 'package-lock.json'), '{"lockfileVersion": 3}\n');
+    run('git', ['add', '.'], { cwd: tmp });
+
+    const result = freezeRepo(tmp);
+    assert(result.status === 0, `freeze should succeed (stderr: ${result.stderr})`);
+    const gate = path.join(tmp, '.gate');
+    const review = fs.readFileSync(path.join(gate, 'review.patch'), 'utf8');
+    const full = fs.readFileSync(path.join(gate, 'diff.patch'), 'utf8');
+    const deleted = fs.readFileSync(path.join(gate, 'deleted.txt'), 'utf8');
+    assert(review.includes('new.js'), 'review.patch keeps added files');
+    assert(!review.includes('old.js'), 'review.patch drops deleted files');
+    assert(!review.includes('package-lock.json'), 'review.patch drops nested lockfiles');
+    assert(full.includes('old.js') && full.includes('package-lock.json'), 'diff.patch keeps the exact staged diff');
+    assert(deleted.trim() === 'old.js', `deleted.txt lists the deleted path (got '${deleted}')`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+// A lockfile-only change filters to nothing, so review.patch falls back to the
+// exact diff instead of leaving the lenses an empty file.
+function testReviewPatchFallsBackWhenFilteredEmpty() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-review-lock-'));
+  try {
+    run('git', ['init', '-q'], { cwd: tmp });
+    fs.writeFileSync(path.join(tmp, 'package-lock.json'), '{"lockfileVersion": 3}\n');
+    run('git', ['add', '.'], { cwd: tmp });
+    const result = freezeRepo(tmp);
+    assert(result.status === 0, `freeze should succeed (stderr: ${result.stderr})`);
+    const review = fs.readFileSync(path.join(tmp, '.gate', 'review.patch'), 'utf8');
+    assert(review.includes('package-lock.json'), 'a lockfile-only change must still reach the lenses');
+    assert(/full diff/.test(result.stderr), 'freeze should warn about the fallback');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+// The review excludes are copied into the /review-gate command and the CI
+// template (they run where this script is not installed); keep them in step.
+function testReviewExcludesMatchCopies() {
+  const { REVIEW_EXCLUDES } = require('./freeze.js');
+  const root = path.join(__dirname, '..', '..');
+  for (const rel of ['.opencode/commands/review-gate.md', 'templates/ci/review-gate.yml']) {
+    const text = fs.readFileSync(path.join(root, rel), 'utf8');
+    for (const spec of REVIEW_EXCLUDES) {
+      assert(text.includes(spec), `${rel} is missing the review exclude ${spec}`);
+    }
+  }
+}
+
+// Each gate:lens call appends one metrics line; bad optional counts are refused.
+function testLensMetricsLog() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-metrics-'));
+  const lensEvidence = path.join(__dirname, 'lens-evidence.js');
+  try {
+    run('git', ['init', '-q'], { cwd: tmp });
+    fs.writeFileSync(path.join(tmp, 'a.txt'), 'a\n');
+    run('git', ['add', '.'], { cwd: tmp });
+    assert(freezeRepo(tmp).status === 0, 'freeze should succeed');
+
+    let result = runNode(lensEvidence, ['--name', 'code', '--verdict', 'FAIL', '--findings', '3', '--script-catchable', '2', '--tokens', '1200'], tmp, baseEnv());
+    assert(result.status === 0, `gate:lens should accept metrics (stderr: ${result.stderr})`);
+    result = runNode(lensEvidence, ['--name', 'security', '--verdict', 'PASS', '--findings', '0'], tmp, baseEnv());
+    assert(result.status === 0, `gate:lens should accept a call without metrics (stderr: ${result.stderr})`);
+
+    const lines = fs.readFileSync(path.join(tmp, '.gate', 'metrics.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert(lines.length === 2, `expected two metrics lines, got ${lines.length}`);
+    assert(lines[0].lens === 'code' && lines[0].findings === 3 && lines[0].scriptCatchable === 2 && lines[0].tokens === 1200, 'the first line keeps the counts');
+    assert(lines[1].scriptCatchable === null && lines[1].tokens === null, 'missing counts are recorded as null');
+
+    result = runNode(lensEvidence, ['--name', 'code', '--verdict', 'PASS', '--findings', '1', '--script-catchable', '2'], tmp, baseEnv());
+    assert(result.status === 1, 'script-catchable above findings must be refused');
+    result = runNode(lensEvidence, ['--name', 'code', '--verdict', 'PASS', '--findings', '1', '--tokens', 'many'], tmp, baseEnv());
+    assert(result.status === 1, 'a non-integer token count must be refused');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 function main() {
   console.log('Running pre-commit gate tests...');
+  testFreezeWritesReviewPatch();
+  testReviewPatchFallsBackWhenFilteredEmpty();
+  testReviewExcludesMatchCopies();
+  testLensMetricsLog();
   testPureHelpers();
   testStagedHashTracksIndex();
   testListStagedFilesParsing();

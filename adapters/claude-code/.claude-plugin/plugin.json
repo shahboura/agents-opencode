@@ -1,10 +1,17 @@
 {
   "name": "agents-opencode",
-  "description": "Lean AI agent pack with 28 on-demand skills for development, security, documentation, and leadership. Skills load on demand — no context cost until invoked.",
+  "description": "Review and gate kit with 10 on-demand skills: specifying changes, debugging and verification discipline, and content writing. Skills load on demand: no context cost until invoked.",
   "author": {
     "name": "shahboura"
   },
   "license": "MIT",
   "repository": "https://github.com/shahboura/agents-opencode",
-  "keywords": ["skills", "development", "security", "documentation", "code-review", "refactoring"]
+  "keywords": [
+    "skills",
+    "code-review",
+    "quality-gate",
+    "tdd",
+    "debugging",
+    "writing"
+  ]
 }

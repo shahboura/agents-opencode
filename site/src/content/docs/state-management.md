@@ -38,7 +38,6 @@ Required fields:
 Optional runtime fields (part of the state contract; maintained by tooling or manually):
 
 - `plugin_version` (string) — version of the session runtime plugin creating/managing state
-- `legal_reviews` (string[]) — tracks legal review outcomes across sessions
 - `compaction_count` (number) — count of compaction cycles recorded (optional telemetry; not auto-incremented by the plugin)
 
 Validate locally:

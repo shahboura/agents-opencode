@@ -33,7 +33,6 @@ const DENY_FAMILIES = [
   { label: 'force-push (-f)', pattern: /^git push -f\*$/ },
   { label: 'force-push (* -f)', pattern: /^git push \* -f\*$/ },
 ];
-const SHELL_AGENTS = ['codebase', 'orchestrator', 'em-advisor'];
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -124,12 +123,15 @@ function testReadSecretDenies(agents) {
   }
 }
 
+// Skill-free by design: researcher gathers evidence, gatekeeper runs on untrusted PRs.
+const SKILL_FREE_AGENTS = new Set(['researcher', 'gatekeeper']);
+
 function testSkillPolicy(agents) {
   for (const agent of agents) {
-    if (agent.name === 'researcher') {
+    if (SKILL_FREE_AGENTS.has(agent.name)) {
       assert(
         childMap(agent, 'skill') === null && childValue(agent, 'skill') === null,
-        'researcher: must not have permission.skill'
+        `${agent.name}: must not have permission.skill`
       );
       continue;
     }
@@ -164,102 +166,97 @@ function testDenyOrdering(agents) {
   }
 }
 
-function matchesPattern(pattern, command) {
-  const match = (value) =>
-    new RegExp(`^${value.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(command);
-  // OpenCode also matches a pattern ending in " *" against the command without arguments.
-  // Host behavior: v2 permission matching (packages/core/src/util/wildcard.ts, docs permissions#matching).
-  return match(pattern) || (pattern.endsWith(' *') && match(pattern.slice(0, -2)));
+// In CI the gatekeeper and every agent it can start read an untrusted diff, so
+// none of them may run commands, reach the web, or start a built-in agent (built-ins
+// such as explore keep their default shell and web access). A key the agent does not
+// set falls back to its top-level "*" rule, and OpenCode allows by default.
+const NETWORK_AND_SHELL = ['bash', 'webfetch', 'websearch', 'codesearch'];
+
+function effective(agent, top, key) {
+  if (top.has(key) && top.get(key) !== '') return { inline: top.get(key) };
+  if (top.has(key)) return { map: childMap(agent, key) };
+  return { inline: top.get('*') || 'allow' };
 }
 
-// Documents OpenCode behavior: the last matching pattern decides.
-function resolveShell(bash, command) {
-  let decision = null;
-  for (const [pattern, effect] of bash) {
-    if (matchesPattern(pattern, command)) decision = effect;
+function checkGatekeeperReach(agents) {
+  const byName = new Map(agents.map((agent) => [agent.name, agent]));
+  const seen = new Set();
+  const queue = ['gatekeeper'];
+  while (queue.length) {
+    const name = queue.shift();
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const agent = byName.get(name);
+    assert(agent, `${name}: built-in agent reachable from gatekeeper; deny it in task`);
+    const top = parseMapEntries(permissionBlockOf(agent));
+    for (const key of NETWORK_AND_SHELL) {
+      const rule = effective(agent, top, key);
+      const fallthrough = top.get('*') || 'allow';
+      const allowed = rule.map
+        ? [...rule.map.values()].some((v) => v === 'allow' || v === 'ask')
+          || (rule.map.get('*') || fallthrough) !== 'deny'
+        : rule.inline !== 'deny';
+      assert(!allowed, `${name}: reachable from gatekeeper, so "${key}" must be denied`);
+    }
+    const task = effective(agent, top, 'task');
+    assert(task.map || task.inline === 'deny', `${name}: task must be denied or a nested allowlist`);
+    if (task.map) {
+      // Targets the allowlist does not name fall through to "*", then to the top level.
+      const unlisted = task.map.get('*') || top.get('*') || 'allow';
+      assert(unlisted === 'deny', `${name}: task must deny unlisted agents with "*": "deny"`);
+    }
+    for (const [target, effectValue] of task.map || []) {
+      if (effectValue !== 'allow' && effectValue !== 'ask') continue;
+      queue.push(target);
+    }
   }
-  return decision;
+  assert(seen.has('review'), 'gatekeeper must be able to start review');
 }
 
-// OpenCode v2 may resolve a compound command to several resources, so every part
-// has to clear the policy on its own; one ask or deny makes the whole command ask.
-function resolveCompound(bash, command) {
-  return command
-    .split(/\s*(?:&&|\|\||;|\|)\s*/)
-    .map((part) => resolveShell(bash, part))
-    .reduce((worst, decision) => {
-      if (worst === 'deny' || decision === 'deny') return 'deny';
-      if (worst === 'ask' || decision !== 'allow') return 'ask';
-      return 'allow';
-    }, 'allow');
+function testGatekeeperReachDeniesShellAndWeb(agents) {
+  checkGatekeeperReach(agents);
+  // The check must fail on each way back to a shell, for the expected reason.
+  // Each swap must change the config, or the case would test nothing.
+  const swap = (list, name, from, to) => list.map((a) => {
+    if (a.name !== name) return a;
+    assert(a.frontmatter.includes(from), `${name}: negative-case fixture text not found`);
+    return { ...a, frontmatter: a.frontmatter.replace(from, () => to) };
+  });
+  // Remove gatekeeper's top-level "*" deny but keep every tool denied, so only
+  // the task fall-through can fail.
+  const noTopDeny = swap(agents, 'gatekeeper', '  "*": "deny"\n  read:',
+    '  websearch: "deny"\n  codesearch: "deny"\n  read:');
+  const cases = [
+    ['explore allowed', 'built-in agent reachable',
+      swap(agents, 'review', '  task:\n    "*": "deny"', '  task:\n    "*": "deny"\n    "explore": "allow"')],
+    ['task wildcard', 'deny unlisted agents',
+      swap(agents, 'review', '  task:\n    "*": "deny"', '  task:\n    "*": "allow"')],
+    ['task allowlist with no "*" deny anywhere', 'deny unlisted agents',
+      swap(noTopDeny, 'gatekeeper', '  task:\n    "*": "deny"\n', '  task:\n')],
+    ['no top-level deny', 'must be denied',
+      swap(agents, 'review', '  "*": "deny"\n  edit: "deny"\n  bash: "deny"\n', '  edit: "deny"\n')],
+  ];
+  for (const [label, expected, mutated] of cases) {
+    let message = '';
+    try { checkGatekeeperReach(mutated); } catch (err) { message = err.message; }
+    assert(message.includes(expected), `gatekeeper reach check missed: ${label} (got "${message}")`);
+  }
 }
 
-function testShellMatcher(agents) {
-  for (const name of SHELL_AGENTS) {
-    const agent = agents.find((candidate) => candidate.name === name);
-    assert(agent, `${name}: agent file not found`);
-    const bash = childMap(agent, 'bash');
-    assert(bash, `${name}: expected a nested permission.bash mapping`);
-
-    assert(
-      resolveShell(bash, 'TEST_DATABASE_URL=x pnpm exec vitest run') === 'ask',
-      `${name}: expected an env-prefixed test command to fall through to the "*": "ask" guard`
-    );
-    // Existing test-runner entries, including bare forms covered by the trailing " *".
-    for (const command of [
-      'npm test',
-      'npm run test',
-      'pnpm test',
-      'yarn test',
-      'yarn run test',
-      'bun test',
-      'bun run test',
-      'pytest',
-      'go test',
-      'cargo test',
-      'mvn test',
-      'rails test',
-    ]) {
-      assert(resolveShell(bash, command) === 'allow', `${name}: expected "${command}" to be allowed`);
+// Agents that read an untrusted diff in CI must not read git metadata, where a
+// token can sit in .git/config. The denies must come after every read allow.
+function testDiffReadersDenyGitMetadata(agents) {
+  for (const name of ['gatekeeper', 'review']) {
+    const agent = agents.find((a) => a.name === name);
+    assert(agent, `${name}: agent missing`);
+    const entries = [...childMap(agent, 'read').entries()];
+    const lastAllow = Math.max(...entries.map(([, v], i) => (v === 'allow' ? i : -1)));
+    for (const pattern of ['.git/*', '*/.git/*']) {
+      // Exact match: ruleIndex matches by suffix, so ".git/*" would also find "*/.git/*".
+      const index = entries.findIndex(([p, v]) => p === pattern && v === 'deny');
+      assert(index !== -1, `${name}: read must deny "${pattern}"`);
+      assert(index > lastAllow, `${name}: "${pattern}" deny must come after every read allow`);
     }
-    // Playwright's official scaffold commands and the installed binary may run tests;
-    // installs, env prefixes, and secret reads chained to them still ask.
-    for (const command of [
-      'npx playwright test',
-      'npx playwright test --project=desktop',
-      'pnpm exec playwright test',
-      'pnpm exec playwright test --project=desktop',
-      'yarn playwright test',
-      'yarn playwright test --project=desktop',
-      './node_modules/.bin/playwright test',
-      './node_modules/.bin/playwright test --project=desktop',
-    ]) {
-      assert(resolveShell(bash, command) === 'allow', `${name}: expected "${command}" to be allowed`);
-    }
-    for (const command of [
-      'npx playwright install chromium',
-      'pnpm exec playwright install',
-      'yarn playwright install',
-      './node_modules/.bin/playwright install',
-      'PLAYWRIGHT_BROWSERS_PATH=x npx playwright test',
-      'PLAYWRIGHT_BROWSERS_PATH=x ./node_modules/.bin/playwright test',
-      'mvn test exec:exec -Dexec.executable=bash',
-      'mvn test -f /tmp/pom.xml',
-    ]) {
-      assert(resolveShell(bash, command) === 'ask', `${name}: expected "${command}" to ask`);
-    }
-    assert(
-      resolveCompound(bash, 'npx playwright test && cat .env') === 'ask',
-      `${name}: expected a &&-chained secret read to ask`
-    );
-    assert(resolveShell(bash, 'rm -rf build') === 'deny', `${name}: expected "rm -rf" to match a shell deny`);
-    // Current behavior: the redirection guards also match `2>&1`, so this asks.
-    assert(resolveShell(bash, 'echo 2>&1') === 'ask', `${name}: expected the redirection guard to match "echo 2>&1"`);
-    // A secret read hidden behind an allowlisted prefix must not ride through.
-    assert(
-      resolveCompound(bash, 'git status && cat .env') === 'ask',
-      `${name}: expected "git status && cat .env" to resolve to "ask" (compound parts resolve separately)`
-    );
   }
 }
 
@@ -270,7 +267,8 @@ function main() {
     testReadSecretDenies(agents);
     testSkillPolicy(agents);
     testDenyOrdering(agents);
-    testShellMatcher(agents);
+    testGatekeeperReachDeniesShellAndWeb(agents);
+    testDiffReadersDenyGitMetadata(agents);
     console.log('✅ Agent permission tests passed');
   } catch (err) {
     console.error('❌ Agent permission tests failed');
