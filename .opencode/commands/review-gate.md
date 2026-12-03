@@ -51,10 +51,22 @@ Scope: staged changes. Extra lenses or notes: $ARGUMENTS
    highest severity, and take the outcome from the severity column by the judge's
    rules (any `critical` or `high` row means `changes-requested`, even under a lens
    `Verdict: PASS`).
-6. **Record.** If the project has a `gate:lens` script, record each lens with
-   `npm run gate:lens -- --name <lens> --verdict PASS|FAIL --findings <n> --script-catchable <n>`
-   using the counts from the lens's report.
-7. **Report.** Show the outcome (the judge's, or your merge of 2 lenses), the merged findings, and per lens: findings,
+6. **Record.** If the project has a `gate:lens` script, save each lens's report to a file
+   and record it with
+   `npm run gate:lens -- --name <lens> --verdict PASS|FAIL --findings <n> --fixed <n> --high <n> --model <id> --script-catchable <n> --report <file>`.
+   Use the first-round counts: `--findings` is what the lens raised, `--fixed` what you
+   fixed since, `--high` the high or critical findings still open. A clean lens needs
+   a `checked:` line in its report; every finding row needs a `file:line` and a
+   failure scenario, and the row count must equal `--findings`. `gate:pass` and
+   `gate:summary` refuse a report that breaks these rules. `gate:lens` keeps one file per
+   lens and overwrites it, and a re-freeze makes the old file stale. So after a fix and
+   re-freeze, re-record that lens with its **first-round** table, `--findings` and
+   `--fixed` (the findings were raised and fixed); never with the zeros of a clean
+   re-review.
+7. **Pass and summary.** Record the pass with
+   `npm run gate:pass -- --verdict PASS --lenses <names>`, then run `npm run gate:summary`
+   (it also writes `.gate/summary.md`) and paste its output into the PR body.
+8. **Report.** Show the outcome (the judge's, or your merge of 2 lenses), the merged findings, and per lens: findings,
    script-catchable findings, and tokens if known. For each script-catchable finding,
    name the check that should catch it next time.
 
@@ -68,4 +80,7 @@ a security-relevant path, which `gate:freeze` reports (the list is `SECURITY_PAT
 in `scripts/gate/lib.js`). After that, stop and ask the user how to proceed. Do not run
 another round unasked.
 
-Never record a gate pass or commit on your own: the user approves both.
+The agent records the evidence and the pass; the user's decision is the merge. When the
+summary starts with `Risk path: read the diff`, say so in the PR so the user reads the diff
+rather than merging from the summary. The local pre-commit hook enforces the pass only
+where `git config gate.required true` is set.

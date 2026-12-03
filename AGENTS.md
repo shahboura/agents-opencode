@@ -27,6 +27,17 @@ changes. It is not an agent framework; code is written by the host's own agents.
 Run `npm run doctor` before committing. It aggregates lint, test, schema, docs,
 install, and gate checks. `CONTRIBUTING.md` documents the review gate and release flow.
 
+## Review Gate Roles
+
+- Agents run the lenses, record each with `gate:lens` using the first-round finding counts,
+  then record `gate:pass`.
+- The PR body includes the `gate:summary` block.
+- The user approves by merging. On a PR whose summary says `Risk path: read the diff`, they
+  read the diff first.
+- Never replace first-round counts with the zeros of a clean re-review.
+- The local pre-commit gate is opt-in (`git config gate.required true`). CI plus the merge
+  is the gate.
+
 ## Session State
 
 - **Start:** read `state/session-state.json` (it supersedes `handoff/latest.md`; read the handoff only when state is absent).

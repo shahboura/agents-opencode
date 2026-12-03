@@ -54,6 +54,7 @@
     "gate:freeze": "node scripts/gate/freeze.js",
     "gate:pass": "node scripts/gate/record-pass.js",
     "gate:lens": "node scripts/gate/lens-evidence.js",
+    "gate:summary": "node scripts/gate/summary.js",
     "quality:report": "node scripts/quality-report.js",
     "gate:quick": "node scripts/gate/freeze.js && node scripts/doctor.js && node scripts/gate/record-pass.js --verdict=PASS",
     "gate:check": "node scripts/gate/precommit-check.js",

@@ -423,7 +423,7 @@ function markerLensCount(passData) {
 // Only the header block counts: the first blank line ends it, so free-text
 // notes cannot inject `verdict: PASS`. Duplicate, unknown, or malformed fields
 // invalidate the file instead of being silently ignored.
-const LENS_EVIDENCE_FIELDS = new Set(['lens', 'stagedHash', 'verdict', 'findings', 'createdAt']);
+const LENS_EVIDENCE_FIELDS = new Set(['lens', 'stagedHash', 'verdict', 'findings', 'fixed', 'high', 'model', 'createdAt']);
 const SAFE_LENS_NAME = /^[a-z0-9][a-z0-9-]*$/i;
 
 function isSafeLensName(name) {
@@ -455,11 +455,11 @@ function readLensEvidence(filePath) {
     if (key === 'verdict' && !/^(PASS|FAIL)$/.test(match[2])) {
       return null;
     }
-    if (key === 'findings') {
+    if (key === 'findings' || key === 'fixed' || key === 'high') {
       if (!/^\d+$/.test(match[2])) {
         return null;
       }
-      evidence.findings = Number.parseInt(match[2], 10);
+      evidence[key] = Number.parseInt(match[2], 10);
     } else {
       evidence[key] = match[2];
     }
@@ -467,7 +467,46 @@ function readLensEvidence(filePath) {
   if (!evidence.lens || !evidence.stagedHash || !evidence.verdict || evidence.findings === undefined) {
     return null;
   }
+  evidence.body = text.split(/\r?\n\r?\n/).slice(1).join('\n\n');
   return evidence;
+}
+
+// Anti-rubber-stamp checks on a lens report; gate:pass and gate:summary share them.
+// The body carries the finding table (| ID | Severity | Location | Finding |
+// Scenario | Fix | Script? |) and, for a clean lens, a `checked:` line.
+// Returns the list of problems.
+function lensReportProblems(evidence) {
+  const problems = [];
+  const body = evidence.body || '';
+  const rows = body
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('|'))
+    .map((line) => line.replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim()))
+    .filter((cells) => !/^id$/i.test(cells[0]) && !cells.every((cell) => /^:?-+:?$/.test(cell)));
+  if (rows.length !== evidence.findings) {
+    problems.push(`records ${evidence.findings} finding(s) but the report has ${rows.length} row(s)`);
+  }
+  rows.forEach((cells, index) => {
+    if (!/\S:\d+/.test(cells[2] || '')) {
+      problems.push(`row ${index + 1} needs a file:line location`);
+    }
+    // Scenario is third from the end, so a literal `|` inside the Finding text
+    // (for example a code span) does not shift it.
+    if (cells.length < 7 || !cells[cells.length - 3]) {
+      problems.push(`row ${index + 1} needs a failure scenario`);
+    }
+  });
+  if (evidence.verdict === 'PASS' && evidence.high > 0) {
+    problems.push(`PASS with ${evidence.high} unfixed high or critical finding(s)`);
+  }
+  if (evidence.verdict === 'PASS' && evidence.high === undefined && rows.some((cells) => /^(high|critical)$/i.test(cells[1] || ''))) {
+    problems.push('the report has high or critical rows: record --high <unfixed count> (0 when all are fixed)');
+  }
+  if (evidence.verdict === 'PASS' && evidence.findings === 0 && !/^checked:[ \t]*\S.{9,}/m.test(body)) {
+    problems.push('a 0-finding PASS needs a "checked: <files and concerns covered>" line');
+  }
+  return problems;
 }
 
 // Collect evidence files for the lens names passed to `gate:pass`. Every lens
@@ -479,6 +518,7 @@ function collectLensEvidence(gateDirPath, lensNames, expectedHash) {
   const entries = [];
   const mismatched = [];
   const missing = [];
+  const inconsistent = [];
   const seen = new Set();
   for (const rawName of lensNames) {
     const name = lensNameOf(rawName);
@@ -510,8 +550,11 @@ function collectLensEvidence(gateDirPath, lensNames, expectedHash) {
     if (evidence.stagedHash !== expectedHash) {
       mismatched.push(name);
     }
+    for (const problem of lensReportProblems(evidence)) {
+      inconsistent.push(`${name}: ${problem}`);
+    }
   }
-  return { entries, mismatched, missing };
+  return { entries, mismatched, missing, inconsistent };
 }
 
 // Decide whether a marker approves the current staged tree. Pure: no I/O.
@@ -605,6 +648,7 @@ module.exports = {
   validatePlan,
   readLensEvidence,
   collectLensEvidence,
+  lensReportProblems,
   isPassVerdict,
   isSkipGate,
   readJson,
