@@ -124,10 +124,10 @@ function main() {
   }
 
   let classification;
+  let added;
   try {
-    classification = lib.classifyStagedDiff(lib.listStagedFiles(repoRoot), {
-      gitlinkPaths: lib.listStagedGitlinks(repoRoot),
-    });
+    classification = lib.classifyStaged(repoRoot);
+    added = lib.listStagedAddedFiles(repoRoot);
   } catch (err) {
     console.error(`❌ gate:freeze could not classify the staged diff: ${err.message}`);
     process.exit(1);
@@ -212,6 +212,15 @@ function main() {
   console.log(`   Head:      ${head || '(none)'}`);
   console.log(`   Staged:    ${stagedHash}`);
   console.log(`   Plan:      ${planHash ? planHash.slice(0, 12) : '(none)'}`);
+  if (classification.nonTrivial) {
+    // The runner reads this to pick lenses (see .opencode/commands/review-gate.md).
+    const extra = [];
+    if (classification.size === 'large') extra.push('requirements (large diff; or --skip-requirements "<reason>")');
+    if (added.length > 0) extra.push(`ponytail (${added.length} added file(s))`);
+    console.log(`   Size:      ${classification.size} (${classification.fileCount} file(s), ${classification.changedLines} changed line(s))`);
+    console.log(`   Panel:     ${lib.BASE_PANEL.join(', ')}${extra.length ? ` + ${extra.join(' + ')}` : ''}`);
+    console.log(`   Security:  ${classification.securityPaths.length ? `${classification.securityPaths.length} security-relevant path(s); a second delta round is allowed` : 'no security-relevant paths; one delta round at most'}`);
+  }
   console.log('   Next: review the diff, then record `npm run gate:pass -- --verdict PASS` after a PASS');
 }
 
