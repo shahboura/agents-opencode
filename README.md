@@ -31,8 +31,9 @@ harness). This kit adds three things around it:
 2. **Enforce.** A CI workflow template: lint, tests, secret scan, dependency audit, and
    Semgrep as required checks, with branch protection. A local hook alone can be bypassed.
 3. **Review.** A read-only `@review` agent that judges a frozen diff through one lens at a
-   time (requirements, code, security, architecture, ux-responsive, ponytail), then a judge
-   pass merges the reports into one outcome.
+   time (requirements, code, security, architecture, ux-responsive, ponytail). Every change
+   gets `security` and `code`; the others run only when the change calls for them, and a
+   judge pass merges the reports when 3 or more lenses ran.
 
 ## Quick Start
 
@@ -75,16 +76,16 @@ Four agents ship in the pack. Three are read-only subagents; `gatekeeper` is the
 
 | Agent | Best for |
 |---|---|
-| `@review` | Lens-by-lens review of a frozen diff, and the judge pass that merges the lens reports |
+| `@review` | Lens-by-lens review of a frozen diff, and the judge pass that merges 3 or more lens reports |
 | `@researcher` | Grounding a high-stakes decision in current, dated sources |
 | `@brutal-critic` | Scoring a content draft against a rubric, with line-cited fixes |
-| `@gatekeeper` | CI only: runs the lenses and judge on a pull request with no shell, no web, and one writable file |
+| `@gatekeeper` | CI only: runs the risk-tiered lenses (and a judge when 3+ run) on a pull request with no shell, no web, and one writable file |
 
 ## Commands
 
 | Command | Description |
 |---|---|
-| `/review-gate` | Freeze the staged diff, run the plan's checks, dispatch the lenses, judge |
+| `/review-gate` | Freeze the staged diff, run the plan's checks, dispatch the risk-tiered lenses, judge when 3+ run |
 | `/code-review` | Code and security lenses on a scope you name |
 | `/security-audit` | Security lens, citing scanner output |
 | `/architecture-review` | Design review for robustness and scalability |

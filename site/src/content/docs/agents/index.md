@@ -14,8 +14,8 @@ OpenCode's built-in `build` and `plan` agents; these agents judge and ground the
   <a class="agent-card agent-card--lead" href="#review">
     <span class="agent-card__role">Reviews</span>
     <strong>review</strong>
-    <p>Judges a frozen diff through one lens at a time, then merges the lens reports in a
-    judge pass. It has no edit or shell tool.</p>
+    <p>Judges a frozen diff through one lens at a time; a judge pass merges the reports
+    when 3 or more lenses ran. It has no edit or shell tool.</p>
     <span class="agent-card__badge">read-only</span>
   </a>
 
@@ -36,7 +36,7 @@ OpenCode's built-in `build` and `plan` agents; these agents judge and ground the
   <a class="agent-card" href="#gatekeeper">
     <span class="agent-card__role">Runs the gate in CI</span>
     <strong>gatekeeper</strong>
-    <p>Dispatches the lenses and judge on a pull request; writes only the outcome file.</p>
+    <p>Dispatches the risk-tiered lenses (and a judge when 3 or more run) on a pull request; writes only the outcome file.</p>
     <span class="agent-card__badge">no shell · no web</span>
   </a>
 </div>
@@ -45,18 +45,20 @@ OpenCode's built-in `build` and `plan` agents; these agents judge and ground the
 
 Each brief names one lens: `requirements`, `code`, `security`, `architecture`,
 `ux-responsive`, or `ponytail`. Each lens lists what to flag and what not to, so lenses
-do not repeat each other or report what a script already checks. A `judge` brief merges
-the lens reports into one outcome: approve, approve with comments, or changes requested.
+do not repeat each other or report what a script already checks. Every gated change gets
+`security` and `code`; the rest run by risk (see [Tiering](/review-gate/#tiering)). When 3
+or more lenses ran, a `judge` brief merges the reports into one outcome: approve, approve
+with comments, or changes requested.
 
 Run it through `/review-gate` (local), the CI template (enforcing), or `/code-review`
 for an ad-hoc scope. See [Review gate](/review-gate/).
 
 ## gatekeeper
 
-The CI runner for the kit's reusable `review-gate` workflow. It dispatches the lenses and the judge
-on a pull request and writes `.gate/outcome.txt`. Its permissions, not its prompt, keep a
-hostile diff contained: no shell, no web access, and `.gate/outcome.txt` is the only file
-it may edit. Locally, use `/review-gate` instead.
+The CI runner for the kit's reusable `review-gate` workflow. It dispatches the risk-tiered
+lenses (and the judge when 3 or more run) on a pull request and writes `.gate/outcome.txt`.
+Its permissions, not its prompt, keep a hostile diff contained: no shell, no web
+access, and `.gate/outcome.txt` is the only file it may edit. Locally, use `/review-gate` instead.
 
 ## researcher
 

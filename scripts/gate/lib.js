@@ -23,9 +23,10 @@
  * the SAME tree once HEAD has moved.
  *
  * `classifyStagedDiff` is the single source of truth for gate tiering: a
- * non-trivial staged diff requires a Tier 2 panel of at least
- * MIN_NON_TRIVIAL_LENSES lenses, and both `gate:pass` and the hook enforce
- * that rule through `evaluateMarker` so they can never diverge.
+ * non-trivial staged diff requires a Tier 2 panel holding at least the
+ * BASE_PANEL lenses (security, code), and a large one also the requirements
+ * lens or a recorded skip reason. Both `gate:pass` and the hook enforce that
+ * rule through `evaluateMarker` so they can never diverge.
  */
 
 const { execFileSync } = require('child_process');
@@ -47,20 +48,48 @@ function hashText(text) {
 // case-insensitive filesystem `Scripts/` names the same tree as `scripts/`, so
 // without folding a retyped path could slip a risk change past the gate.
 const RISK_PATH_RULES = Object.freeze({
-  prefixes: ['scripts/', '.opencode/', '.github/', '.githooks/', 'site/', 'evals/', 'adapters/'],
+  // templates/ci/ is the CI gate users copy into their repositories.
+  prefixes: ['scripts/', '.opencode/', '.github/', '.githooks/', 'site/', 'evals/', 'adapters/', 'templates/ci/'],
   // Comparison is against the case-folded path, so root-file entries must stay
   // lower-case. AGENTS.md is session-injected context (same family as
   // .opencode/): a one-file edit must still require the panel (S3).
-  rootFiles: ['install.js', 'package.json', 'opencode.json', '.gitleaks.toml', 'agents.md', '.gitmodules', '.npmrc'],
-  // Lockfiles at any depth: the root one plus nested copies.
-  lockfileNames: ['package-lock.json'],
+  rootFiles: ['install.js', 'package.json', 'opencode.json', 'opencode.jsonc', '.gitleaks.toml', 'agents.md', '.gitmodules', '.npmrc'],
+  // Matched at any depth: lockfiles, and .gitattributes, which can mark files
+  // binary and so hide their line count from the size band.
+  anyDepthNames: ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', '.gitattributes'],
 });
 
 // A staged diff touching more than this many files is non-trivial.
 const NON_TRIVIAL_FILE_LIMIT = 2;
 
-// Minimum Tier 2 panel size for a non-trivial staged diff.
-const MIN_NON_TRIVIAL_LENSES = 2;
+// Lens tiering (GATE-6, #191). Lens cost is per run, not per line, so the panel
+// is sized by risk: every non-trivial diff needs the base panel; only a large
+// diff also needs `requirements` (or a recorded reason it does not apply).
+// `ponytail` is suggested when files are added; `architecture` and `judge` are
+// added by the runner's judgment (shared module or public contract; 3+ lenses),
+// which a script cannot decide.
+const BASE_PANEL = Object.freeze(['security', 'code']);
+
+// Size bands. Small: at most SMALL_FILE_LIMIT files and SMALL_LINE_LIMIT
+// changed lines. Large: more than LARGE_FILE_LIMIT files or LARGE_LINE_LIMIT
+// changed lines. Medium: everything between.
+const SMALL_FILE_LIMIT = 3;
+const SMALL_LINE_LIMIT = 150;
+const LARGE_FILE_LIMIT = 12;
+const LARGE_LINE_LIMIT = 600;
+
+// Security-relevant paths: a delta re-review gets a second round only when its
+// changes touch one of these. A subset of RISK_PATH_RULES (a test enforces it),
+// so a security-relevant change is never trivial. Matching is case-folded.
+const SECURITY_PATH_RULES = Object.freeze({
+  prefixes: [
+    '.github/', '.githooks/', 'scripts/gate/', 'templates/ci/',
+    '.opencode/agents/', '.opencode/commands/', '.opencode/instructions/', '.opencode/lib/', '.opencode/plugins/',
+    '.opencode/skills/',
+  ],
+  rootFiles: RISK_PATH_RULES.rootFiles,
+  anyDepthNames: RISK_PATH_RULES.anyDepthNames,
+});
 
 function gateDir(repoRoot) {
   return path.join(repoRoot, '.gate');
@@ -149,17 +178,66 @@ function listStagedGitlinks(cwd) {
   return gitlinkPaths;
 }
 
+// Total added + deleted lines in the staged diff, from `--numstat`. Same flags
+// as listStagedFiles, so both sides of a rename and gitlink changes are
+// counted. A file git reports as binary ("-") has no line count, so it counts
+// as more than LARGE_LINE_LIMIT: unmeasured content must not shrink the band.
+function countStagedLines(cwd) {
+  const out = execFileSync(
+    'git',
+    ['diff', '--cached', '--numstat', '--no-renames', '--ignore-submodules=none', '-z'],
+    { cwd, encoding: 'utf8' }
+  );
+  let total = 0;
+  for (const record of out.split('\0')) {
+    const match = record.match(/^(\d+|-)\t(\d+|-)\t/);
+    if (match) {
+      total += match[1] === '-' || match[2] === '-'
+        ? LARGE_LINE_LIMIT + 1
+        : Number(match[1]) + Number(match[2]);
+    }
+  }
+  return total;
+}
+
+// Repo-relative paths of staged files that are new. Rename detection stays on
+// here, so a moved file is not counted as added.
+function listStagedAddedFiles(cwd) {
+  const out = execFileSync(
+    'git',
+    ['diff', '--cached', '--name-only', '--find-renames', '--diff-filter=A', '-z'],
+    { cwd, encoding: 'utf8' }
+  );
+  return out.split('\0').filter(Boolean);
+}
+
 // Normalize a repo-relative path: forward slashes, no leading './'.
 function normalizeRepoPath(filePath) {
   return filePath.replace(/\\/g, '/').replace(/^\.\//, '');
 }
 
-function isRiskPath(filePath) {
+function matchesPathRules(rules, filePath) {
   // Case-folded on both sides (G4) so a case variant cannot bypass the gate.
   const normalized = normalizeRepoPath(filePath).toLowerCase();
-  return RISK_PATH_RULES.rootFiles.includes(normalized)
-    || RISK_PATH_RULES.prefixes.some((prefix) => normalized.startsWith(prefix))
-    || RISK_PATH_RULES.lockfileNames.includes(path.basename(normalized));
+  return rules.rootFiles.includes(normalized)
+    || rules.prefixes.some((prefix) => normalized.startsWith(prefix))
+    || rules.anyDepthNames.includes(path.basename(normalized));
+}
+
+function isRiskPath(filePath) {
+  return matchesPathRules(RISK_PATH_RULES, filePath);
+}
+
+// Pure: size band of a diff. Without a line count the band is 'large', so a
+// caller that forgets to measure the diff fails closed.
+function sizeBand(fileCount, changedLines) {
+  if (changedLines === undefined || fileCount > LARGE_FILE_LIMIT || changedLines > LARGE_LINE_LIMIT) {
+    return 'large';
+  }
+  if (fileCount > SMALL_FILE_LIMIT || changedLines > SMALL_LINE_LIMIT) {
+    return 'medium';
+  }
+  return 'small';
 }
 
 // Join a path list into a single line, bounded so refusal messages stay readable.
@@ -199,7 +277,22 @@ function classifyStagedDiff(files, options) {
     reasons.push(`gitlink (submodule) change(s): ${formatFileList(gitlinkPaths)}`);
   }
 
-  return { nonTrivial, fileCount: paths.length, riskPaths, reasons };
+  const changedLines = options && Number.isFinite(options.changedLines) && options.changedLines >= 0
+    ? options.changedLines
+    : undefined;
+  const size = nonTrivial ? sizeBand(paths.length, changedLines) : 'trivial';
+  const securityPaths = paths.filter((file) => matchesPathRules(SECURITY_PATH_RULES, file));
+
+  return { nonTrivial, fileCount: paths.length, changedLines, size, riskPaths, securityPaths, reasons };
+}
+
+// Classify the current index. freeze, gate:pass, and the hook all use this, so
+// their classifications cannot diverge. Throws on a git error; callers fail closed.
+function classifyStaged(cwd) {
+  return classifyStagedDiff(listStagedFiles(cwd), {
+    gitlinkPaths: listStagedGitlinks(cwd),
+    changedLines: countStagedLines(cwd),
+  });
 }
 
 function isPassVerdict(verdict) {
@@ -302,11 +395,12 @@ function validatePlan(text) {
   return { ok: true, acceptance };
 }
 
-function markerLensCount(passData) {
-  if (!passData || !Array.isArray(passData.lenses)) {
-    return 0;
-  }
+// Distinct, allowed, non-FAIL lens names in a marker, case-folded.
+function markerLensNames(passData) {
   const distinct = new Set();
+  if (!passData || !Array.isArray(passData.lenses)) {
+    return distinct;
+  }
   for (const lens of passData.lenses) {
     // A lens that recorded FAIL does not count toward a passing panel.
     if (lens && typeof lens === 'object' && String(lens.verdict || '').toUpperCase() === 'FAIL') {
@@ -317,7 +411,11 @@ function markerLensCount(passData) {
       distinct.add(name.toLowerCase());
     }
   }
-  return distinct.size;
+  return distinct;
+}
+
+function markerLensCount(passData) {
+  return markerLensNames(passData).size;
 }
 
 // Parse `.gate/lens-<name>.md`. The lens writes a short header; `gate:pass`
@@ -420,8 +518,8 @@ function collectLensEvidence(gateDirPath, lensNames, expectedHash) {
 // `classification` (from classifyStagedDiff) is REQUIRED (G5): omitting it
 // would silently skip the lens rule, so a missing or malformed value throws
 // instead of failing open. When the diff is non-trivial the marker must record
-// a Tier 2 panel of at least MIN_NON_TRIVIAL_LENSES distinct lenses, so a
-// single-lens (or legacy 0-lens) marker cannot approve a risk-surface change.
+// the BASE_PANEL lenses (distinct, non-FAIL, hash-bound), so a single-lens (or
+// legacy 0-lens) marker cannot approve a risk-surface change.
 function evaluateMarker(passData, currentStagedHash, classification) {
   if (!classification || typeof classification.nonTrivial !== 'boolean') {
     throw new TypeError('evaluateMarker requires the classification from classifyStagedDiff(); refusing to skip the lens rule.');
@@ -437,37 +535,33 @@ function evaluateMarker(passData, currentStagedHash, classification) {
   }
   // `gate:pass` refuses a FAIL lens; the hook must not accept a marker that
   // records one, or a hand-written marker could satisfy the panel with it.
-  const failedLens = (Array.isArray(passData.lenses) ? passData.lenses : []).some(
-    (lens) => String((lens && lens.verdict) || '').toUpperCase() === 'FAIL'
-  );
-  if (failedLens) {
+  const lenses = Array.isArray(passData.lenses) ? passData.lenses : [];
+  if (lenses.some((lens) => String((lens && lens.verdict) || '').toUpperCase() === 'FAIL')) {
     return { allowed: false, reason: 'pass marker records a lens that returned FAIL' };
   }
   if (classification.nonTrivial) {
-    const lensCount = markerLensCount(passData);
-    if (lensCount < MIN_NON_TRIVIAL_LENSES) {
+    const names = markerLensNames(passData);
+    const missingBase = BASE_PANEL.filter((name) => !names.has(name));
+    if (missingBase.length > 0) {
       return {
         allowed: false,
-        reason: `non-trivial diff requires a Tier 2 panel of at least ${MIN_NON_TRIVIAL_LENSES} lenses; the marker records ${lensCount} distinct lens(es)`,
+        reason: `non-trivial diff requires the base panel (${BASE_PANEL.join(', ')}); missing: ${missingBase.join(', ')}`,
       };
     }
-    const names = new Set(
-      (Array.isArray(passData.lenses) ? passData.lenses : [])
-        .filter((lens) => String((lens && lens.verdict) || '').toUpperCase() !== 'FAIL')
-        .map((lens) => lensNameOf(lens).toLowerCase())
-        .filter((name) => name && isAllowedLensName(name))
-    );
+    // A classification without a size band (hand-built, or from an older
+    // caller) is treated as large, so the requirements rule fails closed.
+    const large = classification.size !== 'small' && classification.size !== 'medium';
     const skipped =
       typeof passData.skippedRequirements === 'string' ? passData.skippedRequirements.trim() : '';
-    if (!names.has('requirements') && skipped.length < MIN_SKIP_REASON_LENGTH) {
+    if (large && !names.has('requirements') && skipped.length < MIN_SKIP_REASON_LENGTH) {
       return {
         allowed: false,
-        reason: 'non-trivial diff requires the requirements lens or a recorded --skip-requirements reason',
+        reason: 'large diff requires the requirements lens or a recorded --skip-requirements reason',
       };
     }
     // A lens name is not a review: every counted lens must carry the hash-bound
     // evidence `gate:lens` writes, so a hand-written marker cannot claim a panel.
-    const unbound = (Array.isArray(passData.lenses) ? passData.lenses : []).filter((lens) => {
+    const unbound = lenses.filter((lens) => {
       if (!lens || typeof lens !== 'object') {
         return true;
       }
@@ -484,17 +578,6 @@ function evaluateMarker(passData, currentStagedHash, classification) {
   return { allowed: true, reason: 'gate pass marker matches the staged tree' };
 }
 
-// Remove the marker so a single approval cannot be reused for a later diff.
-// The versioned post-commit hook performs this deletion shell-side after a
-// successful commit; this helper is the programmatic equivalent used by tests.
-function consumeMarker(markerPath) {
-  if (!fs.existsSync(markerPath)) {
-    return false;
-  }
-  fs.rmSync(markerPath, { force: true });
-  return true;
-}
-
 module.exports = {
   gateDir,
   diffPath,
@@ -504,7 +587,17 @@ module.exports = {
   computeHeadTree,
   listStagedFiles,
   listStagedGitlinks,
+  countStagedLines,
+  listStagedAddedFiles,
   classifyStagedDiff,
+  classifyStaged,
+  BASE_PANEL,
+  RISK_PATH_RULES,
+  SECURITY_PATH_RULES,
+  SMALL_FILE_LIMIT,
+  SMALL_LINE_LIMIT,
+  LARGE_FILE_LIMIT,
+  LARGE_LINE_LIMIT,
   markerLensCount,
   isSafeLensName,
   isAllowedLensName,
@@ -516,11 +609,6 @@ module.exports = {
   isSkipGate,
   readJson,
   evaluateMarker,
-  consumeMarker,
-  EMPTY_TREE_HASH,
-  RISK_PATH_RULES,
-  NON_TRIVIAL_FILE_LIMIT,
-  MIN_NON_TRIVIAL_LENSES,
   MIN_SKIP_REASON_LENGTH,
   hashText,
 };

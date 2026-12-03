@@ -30,7 +30,7 @@ function findBash() {
       path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Git', 'bin', 'bash.exe'),
     ]
     : ['bash'];
-  return candidates.find((c) => (path.isAbsolute(c) ? fs.existsSync(c) : true) && hasTool(c)) || null;
+  return candidates.find((c) => hasTool(c)) || null;
 }
 
 function detectTools() {
@@ -66,19 +66,13 @@ function extractShellSnippets(markdown) {
 }
 
 function runOnSnippet(tools, snippet) {
-  if (tools.shellcheck) {
-    const dialect = snippet.lang === 'bash' ? 'bash' : 'sh';
-    const r = spawnSync(tools.shellcheck, ['-s', dialect, '-S', 'warning', '-'], {
-      input: snippet.code,
-      encoding: 'utf8',
-    });
-    return { tool: 'shellcheck', ok: r.status === 0, output: `${r.stdout || ''}${r.stderr || ''}`.trim() };
-  }
-  if (tools.bash) {
-    const r = spawnSync(tools.bash, ['-n'], { input: snippet.code, encoding: 'utf8' });
-    return { tool: 'bash -n', ok: r.status === 0, output: `${r.stdout || ''}${r.stderr || ''}`.trim() };
-  }
-  return null;
+  const dialect = snippet.lang === 'bash' ? 'bash' : 'sh';
+  const [tool, cmd, args] = tools.shellcheck
+    ? ['shellcheck', tools.shellcheck, ['-s', dialect, '-S', 'warning', '-']]
+    : ['bash -n', tools.bash, ['-n']];
+  if (!cmd) return null;
+  const r = spawnSync(cmd, args, { input: snippet.code, encoding: 'utf8' });
+  return { tool, ok: r.status === 0, output: `${r.stdout || ''}${r.stderr || ''}`.trim() };
 }
 
 function lintReadme(file, tools) {
@@ -94,7 +88,7 @@ function lintReadme(file, tools) {
     }
     if (!result.ok) errors.push(`${rel}:${snippet.line}: ${result.tool} failed\n${result.output}`);
   }
-  return { errors, warnings, checked: snippets.length };
+  return { errors, warnings };
 }
 
 function lintWorkflows(files, tools) {
@@ -156,4 +150,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { extractShellSnippets, detectTools, findBash, validate };
+module.exports = { extractShellSnippets, detectTools, validate };

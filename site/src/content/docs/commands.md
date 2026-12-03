@@ -17,7 +17,7 @@ argument to scope the task: `/command-name [argument]`.
 
 | Command | Purpose |
 | --- | --- |
-| `/review-gate` | Freeze the staged diff, run the plan's checks, dispatch the lenses, judge |
+| `/review-gate` | Freeze the staged diff, run the plan's checks, dispatch the risk-tiered lenses, judge when 3+ run |
 | `/code-review` | Code and security lenses on a named scope |
 | `/security-audit` | Security lens, citing scanner output |
 | `/architecture-review` | Review design for quality attributes |

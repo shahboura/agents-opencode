@@ -8,7 +8,7 @@ Commands for the review and gate kit. Type `/command-name` in the OpenCode TUI t
 
 | Command | Description | Agent |
 | --------- | ------------- | ------- |
-| `/review-gate` | Freeze the staged diff, run checks, dispatch the lenses, judge | build |
+| `/review-gate` | Freeze the staged diff, run checks, dispatch the risk-tiered lenses, judge when 3+ run | build |
 | `/code-review` | Review code through the code and security lenses | review |
 | `/security-audit` | Review through the security lens, citing scanner output | review |
 | `/architecture-review` | Validate system/feature design for robustness and scalability | review |
