@@ -1,14 +1,7 @@
-# Review gate for pull requests. Copy to .github/workflows/review-gate.yml.
-#
-# Deterministic jobs decide everything a script can decide. The AI review runs
-# the `gatekeeper` agent (no shell, no web, writes only .gate/outcome.txt), which
-# dispatches the `review` lenses and a judge, posts one PR comment, and fails on
-# critical findings. A missing or malformed outcome fails the job. Make the jobs
-# required checks in branch protection (see templates/ci/README.md); a local hook
-# alone can be bypassed.
-#
-# Pin before use: replace each `@vN` / `@latest` with a full commit SHA and keep
-# the version in a trailing comment, so a moved tag cannot change what runs.
+# Review gate for pull requests. Write it with `npx agents-opencode --ci`, or copy it
+# to .github/workflows/review-gate.yml. It calls the kit's reusable workflow at a
+# pinned release; let Dependabot bump the ref. Inputs, branch protection, and a
+# self-hosted copy of the full workflow: templates/ci/README.md.
 name: review-gate
 
 on:
@@ -17,108 +10,11 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: review-gate-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  pull-requests: read
+  issues: write # the AI review posts one PR comment
 
 jobs:
-  checks:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run lint --if-present
-      - run: npm test --if-present
-
-  secrets:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  dependencies:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - run: npm audit --audit-level=high
-
-  semgrep:
-    runs-on: ubuntu-latest
-    container:
-      image: semgrep/semgrep
-    steps:
-      - uses: actions/checkout@v6
-      - run: semgrep scan --config p/default --error --metrics=off
-
-  ai-review:
-    # Spend model tokens only after the cheap checks pass, and never on drafts.
-    needs: [checks, secrets, dependencies, semgrep]
-    if: github.event.pull_request.draft == false
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
-      issues: write # PR comments go through the issues API
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false # keep the token out of .git/config
-      - name: Freeze the review patch
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          mkdir -p .gate
-          git diff --no-color --diff-filter=d "$BASE_SHA"...HEAD -- . \
-            ':(exclude,glob)**/package-lock.json' ':(exclude,glob)**/yarn.lock' ':(exclude,glob)**/pnpm-lock.yaml' \
-            > .gate/review.patch
-          git diff --name-only --diff-filter=D "$BASE_SHA"...HEAD > .gate/deleted.txt
-          if [ ! -s .gate/review.patch ]; then
-            git diff --no-color "$BASE_SHA"...HEAD > .gate/review.patch
-          fi
-      - name: Use the base branch's agent config
-        # The PR could change the agents, their permissions, or AGENTS.md, through any
-        # project config or instruction file OpenCode loads (opencode.json, opencode.jsonc,
-        # .opencode/, CLAUDE.md, .claude/ and .agents/ skills).
-        # Review it with the configuration already on the base branch; a file the base
-        # lacks is deleted. Also drop any outcome file the PR carries.
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          for p in .opencode opencode.json opencode.jsonc AGENTS.md CLAUDE.md .claude .agents; do
-            rm -rf "$p"
-            git checkout "$BASE_SHA" -- "$p" 2>/dev/null || true
-          done
-          rm -f .gate/outcome.txt
-          test -f .opencode/agents/gatekeeper.md || { echo "::error::base branch has no gatekeeper agent"; exit 1; }
-      - uses: anomalyco/opencode/github@latest
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          model: anthropic/claude-sonnet-5-5
-          agent: gatekeeper
-          use_github_token: true
-          prompt: Run the review gate on this pull request.
-      - name: Fail on critical findings
-        run: |
-          if ! grep -Eq '^outcome: *(approve|approve-with-comments|changes-requested) *$' .gate/outcome.txt 2>/dev/null \
-            || ! grep -Eq '^critical: *[0-9]+ *$' .gate/outcome.txt \
-            || [ "$(grep -c . .gate/outcome.txt)" -ne 2 ]; then
-            echo "::error::review produced no valid outcome file"
-            exit 1
-          fi
-          cat .gate/outcome.txt
-          if grep -Eq '^critical: *0*[1-9]' .gate/outcome.txt; then
-            echo "::error::critical review findings"
-            exit 1
-          fi
+  review-gate:
+    uses: shahboura/agents-opencode/.github/workflows/review-gate.yml@v4.3.5 # x-release-please-version
+    secrets:
+      model-api-key: ${{ secrets.ANTHROPIC_API_KEY }}

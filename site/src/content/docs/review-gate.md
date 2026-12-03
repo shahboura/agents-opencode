@@ -17,9 +17,10 @@ review (Tier 2).
 
 The gate runs in three places:
 
-- **CI (enforcing):** `templates/ci/review-gate.yml` runs the deterministic checks, then
-  the lenses (and a judge when 3 or more run) on every pull request. Required status checks plus branch
-  protection are what actually stop a merge; see `templates/ci/README.md`.
+- **CI (enforcing):** the kit's reusable `review-gate` workflow runs the deterministic
+  checks, then the lenses (and a judge when 3 or more run) on every pull request.
+  Required status checks plus branch protection are what actually stop a merge; see
+  [CI (enforcing)](#ci-enforcing).
 - **`/review-gate` (local early warning):** the same lenses on the staged diff, before a
   commit or PR.
 - **The pre-commit hook (this repo):** a stricter local gate that refuses a commit
@@ -37,7 +38,28 @@ The pre-report review exists because a permissions or agent change cannot be un-
 later commit: reviewing only at commit means the change is already presented as done, and its
 blast radius (every installed project) went unexamined.
 
-This page is the **canonical full spec**. `/review-gate` and the CI template follow it.
+This page is the **canonical full spec**. `/review-gate` and the CI workflow follow it.
+
+## CI (enforcing)
+
+The kit publishes a reusable workflow, `shahboura/agents-opencode/.github/workflows/review-gate.yml`.
+Your repository keeps a short caller that pins it to a release:
+
+```bash
+npx agents-opencode --ci   # writes .github/workflows/review-gate.yml
+```
+
+`--ci` never overwrites an existing file and prints the branch-protection steps. `--update`
+moves the pinned tag only while the file is still what the installer wrote. Keep the tag
+current with a Dependabot `github-actions` entry.
+
+The workflow runs `checks`, `secrets` (gitleaks), `dependencies` (`npm audit`), and
+`semgrep`, then `ai-review`. `ai-review` installs the kit at the workflow's own release and
+runs the `gatekeeper` agent, so the reviewer's agents never come from the pull request. A
+missing or malformed outcome fails the job. `fail-on: changes-requested` tightens it.
+
+Inputs, secrets, required check names, and a self-hosted copy are in
+`templates/ci/README.md`.
 
 ## Tier 1 - Automated Harness
 
