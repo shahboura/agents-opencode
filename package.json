@@ -73,7 +73,8 @@
     "validate:context": "node scripts/check-context-size.js --check",
     "validate:npx": "node scripts/test-npx-integrity.js",
     "validate:all": "npm run doctor",
-    "validate:removed-refs": "node scripts/validate-removed-refs.js"
+    "validate:removed-refs": "node scripts/validate-removed-refs.js",
+    "validate:ci-templates": "node scripts/validate-ci-templates.js"
   },
   "devDependencies": {
     "markdownlint-cli": "^0.50.0"
