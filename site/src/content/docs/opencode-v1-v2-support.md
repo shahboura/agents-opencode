@@ -1,205 +1,75 @@
 ---
-title: OpenCode v1/v2 Support
-description: How the pack supports OpenCode v1 and v2 targets - the target adapter, file install model, and retired plugin-spec installs.
-sidebar:
-  order: 11.5
+title: OpenCode v1 and v2
+description: What the kit needs to run, how the installer targets OpenCode v1 or v2, and the v2 differences that matter.
 ---
 
-The pack supports OpenCode v1 and v2 from one source: v1-shaped files are
-auto-translated by v2 in memory, and the installer emits per-target config.
+## Requirements
 
-:::tip[What you get]
-- What runs on OpenCode v1, and what is proven on v2.
-- The exact versions the v2 claim was verified against.
-:::
-
-## Support status
-
-| Target | Status |
+| Needs | Version |
 |---|---|
-| OpenCode v1 | Supported |
-| OpenCode v2 | Supported |
+| Node.js | 24 or newer |
+| OpenCode | v1 or v2 |
+| OS | Windows, Linux, or macOS |
 
-v2 evidence is per surface: agent discovery on 2.0.30, permission rules on 2.0.32, and
-the plugin hooks on 2.2.5. OpenCode v1 is the long-standing path; the v1 `bash` key name
-was checked against 1.19.2.
+v2 support was checked per surface: agent discovery on 2.0.30, permission rules on
+2.0.32 (with `opencode debug agents`), and the plugin's secret-read guard and
+compaction hook on 2.2.5. The v1 key names were checked against 1.19.2.
 
-## Target adapter
+## Picking a target
 
-`install.js` accepts a `--target` flag:
+The agent files are written in v1 form, and v2 translates them in memory. Only
+`opencode.json` differs, so the installer writes one target's keys and never both:
 
-| Value | Behavior |
+| `--target` | Writes |
 |---|---|
-| `v1` | Emit the v1 key set (`plugin`, `permission`). |
-| `v2` | Emit the v2 key set (`permissions`; `plugins` only if the source config lists a plugin entry). |
-| `auto` (default) | Detects the installed OpenCode version (v2 when the major is >= 2, else v1); falls back to v1 when OpenCode is not detected. An existing install keeps its recorded target. |
+| `v1` | `plugin`, `permission` |
+| `v2` | `permissions`, and `plugins` only if the source config lists a plugin |
+| `auto` (default) | v2 when `opencode --version` reports major 2 or later, otherwise v1. An existing install keeps its recorded target. |
 
-- An explicit `v1`/`v2` always wins.
-- Under `auto`, an existing install keeps its recorded target, so an update never
-  silently flips a v2 install back to v1.
-- Under `auto`, the installer detects the installed OpenCode version via `opencode --version`:
-  a major >= 2 selects `v2`, otherwise `v1`; when OpenCode is not detected it falls back to `v1`.
-  Set `AGENTS_OPENCODE_HOST_VERSION` to override detection (used by tests and CI).
-- The install manifest records `target`, so uninstall reverts the correct
-  per-target keys.
-- The two key sets are **never co-written** in one `opencode.json`.
+`AGENTS_OPENCODE_HOST_VERSION` overrides the detection. The install manifest records the
+target, so uninstall removes the right keys.
 
-```bash
-npx agents-opencode --global --target v1    # plugin / permission
-npx agents-opencode --global --target v2    # permissions (plugins only if a plugin entry exists)
-npx agents-opencode --global --target auto  # detect the installed OpenCode version (v2 if major >= 2, else v1)
-```
-
-## v1 vs v2 key mapping
+## Key mapping
 
 | Concern | v1 | v2 |
 |---|---|---|
-| Plugin config key | `plugin` | `plugins` |
+| Plugin key | `plugin` | `plugins` |
 | Permission key | `permission` (object) | `permissions` (array of `{ action, resource, effect }`) |
-| Permission actions | `bash`, `task`, `write`/`patch`, plus `doom_loop`/`lsp` | `shell`, `subagent`, `edit`; `doom_loop`/`lsp` are not v2 actions |
-| Command field | `subtask` | `subtask` is a deprecated alias for `subagent` |
-| Agent config | top-level `temperature`, `permission` | `request.body`; no legacy top-level fields |
+| Permission actions | `bash`, `task`, `write`/`patch`, `doom_loop`, `lsp` | `shell`, `subagent`, `edit` |
+| Command field | `subtask` | `subagent` (`subtask` is a deprecated alias) |
+| Agent config | top-level `temperature`, `permission` | `request.body` |
 | Compaction | `compaction.prune` | `{ auto, keep, buffer }` |
-| Plugin runtime | v1 hook function (named export) | default export `{ id, server, setup }` |
 
-## Permission shape on v2
+Converting the agent files to v2 form would break v1 hosts, which ignore the unknown key
+and fall back to allowing everything. So the files stay in v1 form.
 
-Agent frontmatter stays v1-shaped (`permission:` maps, top-level `temperature`). V2
-translates it in memory; the migration guide calls conversion optional. The resolved
-rules were verified on **OpenCode 2.0.32** with `opencode debug agents`:
+## v2 differences
 
-- `bash` → `shell`, `task` → `subagent`, `write`/`patch` → `edit`
-- string decisions become `{ action, resource: "*", effect }`
-- nested command patterns keep their order (last match wins; verified on 2.0.32 — the
-  resolved array keeps source order)
-- rules resolve base → global → project → config agent rules (`agents.<id>.permissions`) →
-  agent markdown; last match wins, so the pack agent's markdown rule applies. Neither a global
-  rule nor a config agent rule can override it. **Allow always** saves a project rule; whether
-  it overrides a configured `deny` is untested here (PERM-2)
-  ([Customization](/customization/#permission-overrides))
-- `skill` is a real v2 action; pack agents use `"*": "allow"` so host skills stay usable.
-  Skills are instructions, not tools, so treat project-local skills in untrusted clones as
-  untrusted content (or hard-deny with a v2 `integration.use` policy)
-- `doom_loop` is not a v2 action; the installer drops it for v2 and keeps it for v1
-- unknown/plugin-defined actions (for example `browser`) pass conformance because V2
-  action names are strings and plugins may define more
+- `request.body.temperature` is kept but not yet sent to the model.
+- `doom_loop` is not a v2 action; the installer drops it from v2 output.
+- `external_directory` defaults to allow on v2 (v1 asks). The kit sets it to `ask`, and
+  the agent files deny it, so kit agents cannot reach other directories. To allow one,
+  add an `external_directory` rule after `"*": "deny"` in the agent file.
+- Top-level `subagent_depth` is ignored; use `experimental.subagent_depth`.
+- Project `.opencode/skills/` is discovered automatically. Treat skills in an untrusted
+  clone as untrusted content.
 
-The key names follow the host version: **v1.19.2 uses `bash`**, **v2 uses `shell`** (the live
-OpenCode docs page documents v2). The pack's v1-shaped frontmatter is intentional. Native
-`permissions` arrays are optional; converting the agent files would break v1 hosts, which ignore
-the unknown key and fall back to default-allow, so the pack keeps the v1-shaped source and
-translates per target.
+## How the kit is installed
 
-OpenCode v2 translates v1-shaped config, agents, and commands in memory — the
-migrate-v1 guide states "V2 translates legacy agent frontmatter automatically" — and a
-disposable sandbox run against **v2.0.30** confirmed the pack's 10 agents are discovered
-from v1-shaped frontmatter, while **2.0.32** confirmed the resolved permission rules with
-`opencode debug agents`. The adapter still changes only the keys v2 does not translate.
-On **2.2.5** the plugin loaded, the secret-read guard blocked a `.pem` read and allowed a
-README read, and the `context` hook re-injected the pack's context block after a
-578k-token compaction; the trimmed two-line block uses the same hook. Session-error
-logging, context-budget bands, shell-env version injection, and plugin-spec skill delivery
-were removed in this release rather than left unverified.
+The installer copies the agents, commands, skills, and config. A v2 plugin cannot
+register agents, so the installer is required on both targets. The bundled plugin,
+loaded from `.opencode/plugins/`, adds only the secret-read guard and a short block it
+re-injects after compaction.
 
-## Hybrid install model
-
-The **file install is the supported path**. It is the only install mode that delivers the
-pack:
-
-- **Installer (file copy)** — required for agent files, markdown commands, skills, and the
-  `opencode.json` config/permissions.
-- **Bundled plugin** — auto-loaded from `.opencode/plugins/`; ships only the secret-read
-  guard and a two-line context block (the untrusted-memory rule, plus a state pointer when
-  `state/session-state.json` exists). It delivers no skills, agents, or commands.
-
-A v2 plugin **cannot** register agents (the v2 agent editor exposes no `add`) and has no
-global config/permission domain. The installer therefore remains required for agents,
-commands, skills, and global config on both targets.
-
-## Retired plugin-spec installs
-
-Adding the package as an OpenCode plugin entry is retired. An existing entry still
-resolves in 4.x, loads the secret-read guard and the two-line context block, and logs a
-warning that the install mode is retired:
-
-```json
-{ "plugin": ["agents-opencode"] }
-```
-
-```json
-{ "plugins": ["agents-opencode"] }
-```
-
-The first form is v1, the second v2. A plugin-spec install delivers **no agents, commands,
-or skills**; run the installer for those:
-
-```bash
-npx agents-opencode --global
-```
-
-The installer's config merge strips the `agents-opencode` plugin entry, and the copied
-plugin file keeps the guard. The installer marker (`.opencode-agents-version`) now only
-suppresses the retirement warning on a file-installed copy. Version 5.0 removes the
-package entrypoint, so the plugin entry stops resolving.
+Listing the package as a plugin (`"plugin": ["agents-opencode"]` on v1, `"plugins"` on
+v2) is retired. It still loads the guard in 4.x, with a warning, but delivers no agents,
+commands, or skills, and 5.0 removes it. Run `npx agents-opencode --global` to migrate:
+the installer removes the entry.
 
 ## Global config path and XDG
 
-The global config directory honors `XDG_CONFIG_HOME`:
-
-- If `XDG_CONFIG_HOME` is set to an **absolute** path, the global install lands at
-  `$XDG_CONFIG_HOME/opencode`.
-- An empty or **relative** value is ignored (per the XDG spec), falling back to
-  `~/.config/opencode`.
-
-If an install exists at the legacy path but not the resolved path, the installer
-prints a split-brain warning. Re-run the global install to populate the active path.
-The reverse (active install, empty legacy path) is the expected XDG layout and is
-silent. A legacy path that symlinks to the active directory is treated as the same
-install, so it is silent too; a legacy symlink to a directory that holds its own
-install still warns and tells you to remove the link, not its target. See
-[Troubleshooting](/troubleshooting/#global-install-not-detected-after-setting-xdg_config_home)
-for the safe cleanup commands.
-
-## v2 behavior notes
-
-These v2 details matter when you target v2:
-
-- **`request.body.temperature`** is preserved by v2 but **not yet sent** to the
-  model — it is currently inert.
-- **`doom_loop`** is not a v2 permission action. The pack keeps it in v1 target
-  config and drops it from v2 target output; a v1-shaped file loaded directly by
-  v2 resolves it as an inert action.
-- **`external_directory`** is allowed by default in v2 (v1 asks). The pack config sets it to
-  `ask`, but pack agents still hard-deny cross-directory access: the agent markdown's
-  `"*": "deny"` is applied last and no agent-level `external_directory` allow exists, so the
-  global `ask` is expected to never prompt (PERM-1 tracks the live-host assertion). To allow
-  one directory, add an `external_directory` rule after `"*": "deny"` in the agent file — a
-  config agent rule is inert. `--auto` auto-approves asks, so keep deny + explicit allows there.
-- **`compaction.prune`** has no v2 effect; the pack's source config uses
-  `compaction.keep.tokens` instead.
-- **Top-level `subagent_depth`** is ignored in v2; use
-  `experimental.subagent_depth` (the pack's source config now does).
-- **`subtask`** on commands is a **deprecated alias** in v2; use `subagent`. v2
-  docs conflict on whether the alias still delegates.
-- Project `.opencode/skills/` is auto-discovered in v2.
-
-## Enforcement
-
-Run the fail-closed v2 conformance check:
-
-```bash
-npm run validate:opencode-schema:v2
-```
-
-`--v2-strict` validates the v2 target output (no v1-only keys, no co-written key
-sets, v1-only action names rejected, plugin-defined actions accepted) and scans agents
-and commands for untranslatable tokens. CI runs it as its own job
-(`validate-opencode-schema-v2`).
-
-## Verify It Worked
-
-```bash
-npx agents-opencode --status
-```
-
-Prints the install state so you can confirm which scope is active.
+The global install goes to `$XDG_CONFIG_HOME/opencode` when `XDG_CONFIG_HOME` is an
+absolute path, and to `~/.config/opencode` otherwise. If an install exists only at the
+other path, the installer warns; re-run the global install. A legacy path that symlinks
+to the active one is the same install. For cleanup, see
+[Troubleshooting](/troubleshooting/#global-install-not-detected-after-setting-xdg_config_home).

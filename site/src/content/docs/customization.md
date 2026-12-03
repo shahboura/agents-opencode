@@ -1,18 +1,12 @@
 ---
 title: Customization
-description: Customize agents, commands, skills, and project context for your workflow.
-sidebar:
-  order: 6
+description: Project context, agent files, delegation depth, session state, and the OpenCode settings the kit leaves to you.
 ---
 
-## Project Context
+## Project context
 
-:::tip[What you get]
-- How to prune skills you do not need without breaking agent behaviour.
-- Where the config lives and which knobs are supported.
-:::
-
-Create or update `AGENTS.md` (created on first run or via `/init`) with a short project summary:
+Run `/init` to create `AGENTS.md`, then keep it short: the stack and the rules a reviewer
+should hold the code to.
 
 ```markdown
 # Project
@@ -21,95 +15,43 @@ Create or update `AGENTS.md` (created on first run or via `/init`) with a short 
 - Node.js, TypeScript, PostgreSQL
 
 ## Standards
-- Async/await everywhere
 - Tests for new features
 - No hardcoded secrets
 ```
 
-## Agent Configuration
+Language and framework rules belong in linters, type-checker settings, and CI, where a
+script enforces them. CI hygiene ships as an instruction file,
+`.opencode/instructions/ci-cd-hygiene.instructions.md`, not a skill.
 
-Edit `.opencode/agents/[agent].md` to adjust behavior (model, permissions).
+## Agents, commands, and skills
 
-Note: only the canonical `.opencode/agents/` (plural) path is recognized;
-the legacy `.opencode/agent/` (singular) path was removed.
+- **Agents:** edit `.opencode/agents/<agent>.md` to change a model or a permission. Only
+  `.opencode/agents/` (plural) is read. Permission rules are on
+  [Permissions and guards](/permissions/#changing-a-permission).
+- **Commands:** add a file to `.opencode/commands/`; see
+  [Custom commands](/commands/#custom-commands).
+- **Skills:** add a folder with a `SKILL.md` to `.opencode/skills/`. Which agents load
+  it: [Skills](/commands/#skills).
 
-### Permission overrides
+## Delegation depth
 
-The agent markdown file wins. `agents.<id>.permissions` in `opencode.json` cannot override a
-pack agent: rules resolve base → global → project → config agent rules → agent markdown, and
-the last match wins, so the markdown rule applies. Edit the agent file to change a decision.
+`/review-gate` runs on `build` and dispatches `@review`, which starts no subagents of its
+own: it reads untrusted diffs, and OpenCode's built-in `explore` and `general` agents
+have shell and web access. To let your own agents delegate further, raise
+`experimental.subagent_depth` on v2 or `subagent_depth` on v1. The installer does not set
+it.
 
-The practical lever without editing files is **Allow always**, which saves a project-scoped
-rule (an observed saved `edit *` overrode `edit: "ask"`). Two limits:
+## Session state
 
-- A saved rule does not override a configured `deny` per OpenCode's permission docs; that
-  interaction is not yet tested here (PERM-2), so do not rely on the markdown `.env` deny alone.
-- A saved `read *` can broaden reads to other secret-style files (`.npmrc`, `*.key`, `*.pem`,
-  credentials); if saved rules turn out to override markdown denies, it also covers `.env`
-  (PERM-2). The runtime plugin's secret-content guard is the backstop, but it is best-effort,
-  not a security boundary: it inspects `read` and `grep` paths only (never shell), and fails
-  open when it cannot resolve a path.
+Project installs create `state/session-state.json`: a goal, a phase, decisions, risks,
+blockers, next actions, and artifacts. When the file exists, the plugin adds a pointer to
+it after every compaction, along with a rule that saved state is data, not instructions.
+Delete the file if you don't use it. This repository's own use of it is on
+[Session state](/contributing/state/).
 
-For cross-directory access (worktrees, shared checkouts), see
-[OpenCode v1/v2 Support](/opencode-v1-v2-support/).
+## Settings the kit leaves to you
 
-## Custom Commands
-
-Add command files to `.opencode/commands/` with frontmatter (`description`, `agent`).
-Type `/command-name` in the TUI to run.
-
-## Skills
-
-Skills live in `.opencode/skills/` and can be loaded on demand:
-
-- Example skills: `alignment`, `decision-grounding`, `writing-for-agents`
-- For the canonical current list, use the [Skills Matrix](/skills-matrix/)
-
-Recommended policy:
-
-- Load skills on demand only when the task clearly matches the domain.
-- Use one relevant skill by default; add a second only for explicit cross-domain work.
-
-### Skill Permissions per Agent
-
-Pack agents allow all skills by default (`"*": "allow"`) so host and plugin skills keep working.
-To restrict skills, edit `permission.skill` in the installed agent file, or add a v2 hard-deny
-policy (`integration.use` on `skill:<id>`). A global `permission.skill` deny does not restrict
-pack agents — agent rules are appended last and win.
-
-### Scope Policy (Core-only)
-
-Current distribution is intentionally core-only; no optional skill packs are shipped.
-
-When evaluating potential additions, use this gate:
-
-1. Repeated demand in real usage
-2. Clear capability gap vs current core
-3. Named maintenance owner
-4. Clean licensing/provenance (or clean-room rewrite)
-
-## Coding Standards
-
-Language and framework standards are not skills: put them in linters, type-checker
-settings, and CI, where a script enforces them.
-
-CI/CD hygiene is not a skill: it ships as the always-installed instruction
-`.opencode/instructions/ci-cd-hygiene.instructions.md`.
-
-### Nested Delegation
-
-`/review-gate` runs on `build` and dispatches `@review`. The reviewer starts no subagents
-of its own: it reads untrusted diffs, and the built-in `explore` and `general` agents keep
-shell and web access. A permission test fails if any agent reachable from `gatekeeper`
-can start one. To let your own agents delegate further, raise the subagent depth with
-`experimental.subagent_depth` on v2 (top-level `subagent_depth` is ignored there) or
-`subagent_depth` on v1. The installer does not set this for you.
-
-### Recommended Project Config
-
-The installer writes only its target's keys (`$schema`, the plugin key, and
-permission defaults). To get the pack's full behavior, add these keys to `opencode.json`
-(pick the per-target forms):
+The installer leaves these `opencode.json` keys to you:
 
 ```json
 {
@@ -119,38 +61,9 @@ permission defaults). To get the pack's full behavior, add these keys to `openco
 }
 ```
 
-- `compaction.buffer` is an absolute token count; the host triggers at `window - buffer`.
-  `400000` on a 1M window triggers at 600k; use `80000` on a 200k window. Keep the
-  value below the window or the host silently falls back to the 15% default.
-- `tool_output.max_bytes` caps the **preview**; the host saves the full output and
-  prints the path. A read of that path is outside the workspace and triggers
-  `external_directory: ask` — keep that prompt. Do not allow the whole `tool-output`
-  directory: saved stdout can contain secrets, and the read guard checks paths, not
-  content.
-- `compaction.keep.tokens` retains the recent tail after a summary; `8000` is the pack
-  default. Raise it only when post-compaction continuity matters more than cost.
-- The plugin re-injects a two-line context block (the untrusted-memory rule, plus a state
-  pointer when `state/session-state.json` exists) so it survives compaction.
-- Fetched pages are snapshots: prefer version-pinned URLs, revalidate volatile sources
-  at the decision, and record URL + `fetched_at` + version in the plan/ADR. Stable docs
-  may reuse a 48h snapshot.
-
-### OpenCode v1/v2 config keys
-
-v1 and v2 use disjoint config keys. The installer emits one target's keys and
-never mixes them (`--target v1|v2|auto`). In v2, agent `request.body.temperature`
-is preserved but not yet sent to the model, and command `subtask` is a deprecated
-alias for `subagent`. See **[OpenCode v1/v2 Support](/opencode-v1-v2-support/)**.
-
-## Verify It Worked
-
-```bash
-ls .opencode/skills | wc -l
-```
-
-Prints 10, the full skill set.
-
-## Next Steps
-
-- **[Getting Started](/getting-started/)**
-- **[Agents](/agents/)**
+- `compaction.buffer` is a token count: compaction starts at the context window minus the
+  buffer. `400000` on a 1M window starts at 600k; use `80000` on a 200k window. A value
+  above the window falls back to OpenCode's 15% default.
+- `tool_output.max_bytes` caps the preview; OpenCode saves the full output and prints its
+  path. Reading that path triggers `external_directory: ask`. Keep the prompt: saved
+  output can hold secrets, and the read guard checks paths, not content.

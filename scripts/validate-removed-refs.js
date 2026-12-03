@@ -23,7 +23,7 @@ const REMOVED = {
 
 const SCAN = ['.opencode', 'site/src/content/docs', 'site/public/llms.txt', 'evals', 'templates', 'adapters',
   'README.md', 'AGENTS.md', 'CONTRIBUTING.md', 'THIRD_PARTY_NOTICES.md'];
-const EXEMPT = [/^evals\/(reports|transcripts)\//, /deprecation-migration\.md$/, /\.backups\//];
+const EXEMPT = [/^evals\/(reports|transcripts)\//, /(^|\/)deprecation(-migration)?\.md$/, /\.backups\//];
 const EXTENSIONS = new Set(['.md', '.mdx', '.txt', '.json', '.yml', '.yaml', '.mjs', '.js', '.ts', '.sh']);
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

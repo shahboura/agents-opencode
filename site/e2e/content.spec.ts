@@ -1,12 +1,9 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('content correctness', () => {
-  test('landing states the real pack counts', async ({ page }) => {
+  test('landing leads with the outcome, not an inventory', async ({ page }) => {
     await page.goto('/');
-    const body = page.locator('body');
-
-    await expect(body).toContainText('Four agents');
-    await expect(body).toContainText('10 on-demand skills');
+    await expect(page.locator('.landing-headline')).toHaveText('Review AI-written code before it merges.');
   });
 
   test('landing does not repeat the retired counts', async ({ page }) => {
@@ -24,7 +21,7 @@ test.describe('content correctness', () => {
     await page.goto('/');
     const link = page.getByRole('link', { name: /let an agent install it/i });
     await expect(link).toBeVisible();
-    await expect(link).toHaveAttribute('href', '/agentic-installation/');
+    await expect(link).toHaveAttribute('href', '/getting-started/');
   });
 
   test('getting-started leads with the agentic install tab', async ({ page }) => {
@@ -49,13 +46,19 @@ test.describe('content correctness', () => {
     expect(body.toLowerCase()).toContain('reports findings');
   });
 
-  test('agentic installation page carries a copy-paste prompt and the checks', async ({ page }) => {
-    await page.goto('/agentic-installation/');
-    const main = page.locator('main');
+  test('getting-started carries the copy-paste agent prompt', async ({ page }) => {
+    await page.goto('/getting-started/');
+    const panel = page.getByRole('tabpanel');
 
-    await expect(main).toContainText('Install the OpenCode agents pack in this session');
-    await expect(main).toContainText('npx agents-opencode --project .');
-    await expect(main).toContainText('ls .opencode/agents | wc -l');
+    await expect(panel).toContainText('Install the OpenCode agents pack in this session');
+    await expect(panel).toContainText('npx agents-opencode --status');
+  });
+
+  test('the measure page says CI metrics are planned, not shipped', async ({ page }) => {
+    await page.goto('/measure/');
+    const main = page.locator('main');
+    await expect(main).toContainText('records no metrics');
+    await expect(main).toContainText('#193');
   });
 
   test('llms.txt is served and names the install command', async ({ request }) => {

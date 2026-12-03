@@ -1,9 +1,6 @@
 ---
 title: Agents
-description: Four specialist agents — what each one owns, its tools, and when to use it.
-sidebar:
-  label: Overview
-  order: 3
+description: The kit's review, CI, research, and critique agents - what each one does and when to use it.
 tableOfContents: false
 ---
 
@@ -14,8 +11,8 @@ OpenCode's built-in `build` and `plan` agents; these agents judge and ground the
   <a class="agent-card agent-card--lead" href="#review">
     <span class="agent-card__role">Reviews</span>
     <strong>review</strong>
-    <p>Judges a frozen diff through one lens at a time; a judge pass merges the reports
-    when 3 or more lenses ran. It has no edit or shell tool.</p>
+    <p>Judges a frozen diff through one lens per task, then merges the reports. It has no
+    edit or shell tool.</p>
     <span class="agent-card__badge">read-only</span>
   </a>
 
@@ -36,29 +33,27 @@ OpenCode's built-in `build` and `plan` agents; these agents judge and ground the
   <a class="agent-card" href="#gatekeeper">
     <span class="agent-card__role">Runs the gate in CI</span>
     <strong>gatekeeper</strong>
-    <p>Dispatches the risk-tiered lenses (and a judge when 3 or more run) on a pull request; writes only the outcome file.</p>
+    <p>Runs the lenses on a pull request; writes only the outcome file.</p>
     <span class="agent-card__badge">no shell · no web</span>
   </a>
 </div>
 
 ## review
 
-Each brief names one lens: `requirements`, `code`, `security`, `architecture`,
-`ux-responsive`, or `ponytail`. Each lens lists what to flag and what not to, so lenses
-do not repeat each other or report what a script already checks. Every gated change gets
-`security` and `code`; the rest run by risk (see [Tiering](/review-gate/#tiering)). When 3
-or more lenses ran, a `judge` brief merges the reports into one outcome: approve, approve
-with comments, or changes requested.
+Each brief names one lens. Each lens lists what to flag and what not to, so lenses do
+not repeat each other or report what a script already checks. A `judge` brief merges 3
+or more lens reports into one outcome.
 
-Run it through `/review-gate` (local), the CI template (enforcing), or `/code-review`
-for an ad-hoc scope. See [Review gate](/review-gate/).
+Run it through `/review-gate`, the [CI workflow](/ci/), or an
+[ad-hoc review command](/commands/#review-commands). The lenses are listed on
+[Review gate](/review-gate/#which-lenses-run).
 
 ## gatekeeper
 
-The CI runner for the kit's reusable `review-gate` workflow. It dispatches the risk-tiered
-lenses (and the judge when 3 or more run) on a pull request and writes `.gate/outcome.txt`.
-Its permissions, not its prompt, keep a hostile diff contained: no shell, no web
-access, and `.gate/outcome.txt` is the only file it may edit. Locally, use `/review-gate` instead.
+The CI runner for the kit's `review-gate` workflow. It picks the lenses the way
+`/review-gate` does, dispatches them on a pull request, and writes `.gate/outcome.txt`.
+Its permissions keep a hostile diff contained: no shell, no web, and one writable file.
+See [Permissions and guards](/permissions/).
 
 ## researcher
 
@@ -67,9 +62,6 @@ reverse; the `decision-grounding` skill dispatches it.
 
 ## brutal-critic
 
-Grades a draft against a rubric and returns line-cited fixes.
-
-## Content writing
-
-No dedicated agent: `/blog-post` runs on the built-in `build` agent with the `blogger` skill
-(`career-writing` for resumes, cover letters, and bios) and sends the draft to `brutal-critic`.
+An extra for prose, not code: grades a draft against a rubric and returns line-cited
+fixes. `/content-review` runs it, and `/blog-post` sends its draft to it. See
+[Extras](/commands/#extras-content-tools).
