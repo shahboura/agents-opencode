@@ -83,10 +83,13 @@ function freezeRepo(tmp) {
 
 // A Tier 2 panel needs hash-bound evidence per lens; write it the way a real
 // review does, through gate:lens, so the tests exercise the same path.
+// A clean (0-finding) PASS must say what it covered.
+const CHECKED = 'checked: the staged diff, its callers and tests';
+
 function recordLenses(tmp, names) {
   const lensEvidence = path.join(__dirname, 'lens-evidence.js');
   for (const name of names) {
-    const result = runNode(lensEvidence, ['--name', name, '--verdict', 'PASS', '--findings', '0'], tmp, baseEnv());
+    const result = runNode(lensEvidence, ['--name', name, '--verdict', 'PASS', '--findings', '0', '--notes', CHECKED], tmp, baseEnv());
     if (result.status !== 0) {
       throw new Error(`gate:lens failed for ${name}: ${result.stderr}`);
     }
@@ -123,6 +126,8 @@ function initRepo(dir) {
   assert(run('git', ['init', '-q'], { cwd: dir }).status === 0, 'git init should succeed');
   run('git', ['config', 'user.email', 'gate@example.com'], { cwd: dir });
   run('git', ['config', 'user.name', 'Gate Test'], { cwd: dir });
+  // The hook is opt-in; the suite tests the enforcing mode unless a test unsets this.
+  run('git', ['config', 'gate.required', 'true'], { cwd: dir });
 }
 
 function writeFiles(dir, files) {
@@ -1043,7 +1048,8 @@ function testRecordPassBindsLensEvidence() {
     assert(/stale/i.test(result.stderr) && /code/.test(result.stderr), 'the refusal should name the stale lens');
     assert(!fs.existsSync(path.join(gate, 'pass.json')), 'a stale lens must leave no marker');
 
-    result = runNode(lensEvidence, ['--name', 'code', '--verdict', 'FAIL', '--findings', '2'], tmp, baseEnv());
+    const failRows = ['1', '2'].map((id) => `| C${id} | high | a.js:${id} | Bad | fails when x is null | Guard | no |`).join('\n');
+    result = runNode(lensEvidence, ['--name', 'code', '--verdict', 'FAIL', '--findings', '2', '--notes', failRows], tmp, baseEnv());
     assert(result.status === 0, 'gate:lens should record a FAIL verdict');
     result = runNode(recordPass, ['--verdict', 'PASS', '--lenses', 'code,security', '--skip-requirements', 'test fixture only'], tmp, baseEnv());
     assert(result.status === 1, 'gate:pass must refuse when a lens recorded FAIL');
@@ -1074,14 +1080,14 @@ function testRecordPassBindsLensEvidence() {
     }
 
     for (const name of ['code', 'security']) {
-      result = runNode(lensEvidence, ['--name', name, '--verdict', 'PASS', '--findings', '1', '--notes', 'checked the diff'], tmp, baseEnv());
+      result = runNode(lensEvidence, ['--name', name, '--verdict', 'PASS', '--findings', '0', '--notes', 'checked: the diff and its callers'], tmp, baseEnv());
       assert(result.status === 0, `gate:lens should record ${name} (stderr: ${result.stderr})`);
     }
     const stagedHash = JSON.parse(fs.readFileSync(path.join(gate, 'manifest.json'), 'utf8')).stagedHash;
     const evidenceText = fs.readFileSync(lensFile, 'utf8');
     assert(evidenceText.startsWith('lens: code\n'), 'evidence must lead with the lens name');
     assert(evidenceText.includes(`stagedHash: ${stagedHash}`), 'evidence must bind the manifest stagedHash');
-    assert(/checked the diff/.test(evidenceText), 'notes should be appended');
+    assert(/checked: the diff/.test(evidenceText), 'notes should be appended');
 
     result = runNode(recordPass, ['--verdict', 'PASS', '--lenses', 'code,security', '--skip-requirements', 'test fixture only'], tmp, baseEnv());
     assert(result.status === 0, `gate:pass should record hash-bound lenses (stderr: ${result.stderr})`);
@@ -1378,6 +1384,95 @@ function testTierDocsMatchLib() {
   }
 }
 
+// Anti-rubber-stamp checks: gate:pass and gate:summary refuse an inconsistent
+// lens report; gate:summary flags risk paths and prints the PR block.
+function testLensReportChecksAndSummary() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-report-'));
+  const gate = path.join(tmp, '.gate');
+  const recordPass = path.join(__dirname, 'record-pass.js');
+  const summary = path.join(__dirname, 'summary.js');
+  const row = (location, scenario, severity = 'medium') => `| C1 | ${severity} | ${location} | Bad thing | ${scenario} | Guard it | no |`;
+  try {
+    initRepo(tmp);
+    writeFiles(tmp, { 'scripts/tool.js': 'x\n' });
+    run('git', ['add', '-A'], { cwd: tmp });
+    freezeRepo(tmp);
+    const hash = JSON.parse(fs.readFileSync(path.join(gate, 'manifest.json'), 'utf8')).stagedHash;
+    const lens = (name, header, body) =>
+      fs.writeFileSync(path.join(gate, `lens-${name}.md`), `lens: ${name}\nstagedHash: ${hash}\nverdict: PASS\n${header}\n\n${body}\n`);
+    const pass = () => runNode(recordPass, ['--verdict', 'PASS', '--lenses', 'code,security', '--skip-requirements', 'test fixture only'], tmp, baseEnv());
+    const sum = () => runNode(summary, [], tmp, baseEnv());
+    lens('security', 'findings: 0\nmodel: opus-test', CHECKED);
+
+    const cases = [
+      ['an unfixed high finding', 'findings: 1\nhigh: 1', row('a.js:1', 'fails when x is null'), /unfixed high/],
+      ['a finding with no file:line', 'findings: 1', row('somewhere', 'fails when x is null'), /file:line/],
+      ['a finding with no failure scenario', 'findings: 1', row('a.js:1', ''), /failure scenario/],
+      ['high rows with no --high recorded', 'findings: 1', row('a.js:1', 'fails when x is null', 'high'), /record --high/],
+      ['a clean PASS with no checked line', 'findings: 0', 'looks fine', /checked:/],
+      ['counts that do not match the rows', 'findings: 2', row('a.js:1', 'fails when x is null'), /2 finding\(s\) but the report has 1/],
+    ];
+    for (const [label, header, body, pattern] of cases) {
+      lens('code', header, body);
+      const passed = pass();
+      assert(passed.status === 1 && pattern.test(passed.stderr), `gate:pass must refuse ${label} (stderr: ${passed.stderr})`);
+      const summed = sum();
+      assert(summed.status === 1 && pattern.test(summed.stderr), `gate:summary must refuse ${label} (stderr: ${summed.stderr})`);
+    }
+    assert(!fs.existsSync(path.join(gate, 'pass.json')), 'refused reports must leave no marker');
+
+    lens('code', 'findings: 1\nfixed: 1\nhigh: 0\nmodel: sonnet-test', row('a.js:1', 'fails when x is null'));
+    assert(pass().status === 0, 'a consistent report should pass');
+    const ok = sum();
+    assert(ok.status === 0, `gate:summary should print for consistent reports (stderr: ${ok.stderr})`);
+    assert(ok.stdout.startsWith('Risk path: read the diff') && /scripts\/tool\.js/.test(ok.stdout), 'a risk path must lead the summary');
+    assert(/\| code \| sonnet-test \| PASS \| 1 \| 1 \| 0 \|/.test(ok.stdout), 'the summary table lists model, verdict and counts');
+    assert(/Skipped lens: requirements \(test fixture only\)/.test(ok.stdout), 'the skip reason is shown');
+    assert(fs.readFileSync(path.join(gate, 'summary.md'), 'utf8') === ok.stdout, 'the summary is saved for the PR body');
+
+    // A leftover report from an earlier freeze is ignored, not a refusal.
+    fs.writeFileSync(path.join(gate, 'lens-architecture.md'), 'lens: architecture\nstagedHash: old\nverdict: PASS\nfindings: 0\n');
+    assert(sum().status === 0, 'a stale report for an unrequired lens must not block the summary');
+
+    // A literal pipe in the finding text does not shift the scenario column, and
+    // `checked:` must carry its text on the same line.
+    const piped = { verdict: 'PASS', findings: 1, high: 0, body: '| C1 | low | a.js:3 | use `a || b` here | fails when a is 0 | Guard | no |' };
+    assert(lib.lensReportProblems(piped).length === 0, 'a pipe inside the finding text must parse');
+    const bare = { verdict: 'PASS', findings: 0, body: 'checked:\nlooks fine to me ok' };
+    assert(lib.lensReportProblems(bare).some((p) => /checked:/.test(p)), 'checked: needs its text on the same line');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+// The local pre-commit gate is opt-in: gate.required must be set to enforce it.
+function testHookIsOptIn() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-optin-'));
+  try {
+    initRepo(tmp);
+    installGateHooks(tmp);
+    writeFiles(tmp, { 'scripts/tool.js': 'x\n' });
+    run('git', ['add', '-A'], { cwd: tmp });
+
+    let result = run('git', ['commit', '-q', '-m', 'enforced'], { cwd: tmp, env: baseEnv() });
+    assert(result.status !== 0 && /Review Gate has not passed/.test(result.stderr), 'with gate.required set, an unreviewed commit is refused');
+
+    // Any value git reads as true enforces; an unreadable value enforces too.
+    for (const value of ['1', 'yes', 'maybe']) {
+      run('git', ['config', 'gate.required', value], { cwd: tmp });
+      result = run('git', ['commit', '-q', '-m', 'enforced'], { cwd: tmp, env: baseEnv() });
+      assert(result.status !== 0, `gate.required=${value} must enforce the gate`);
+    }
+
+    run('git', ['config', '--unset', 'gate.required'], { cwd: tmp });
+    result = run('git', ['commit', '-q', '-m', 'opt-out'], { cwd: tmp, env: baseEnv() });
+    assert(result.status === 0, `without gate.required the commit is allowed (stderr: ${result.stderr})`);
+    assert(/gate is off/.test(`${result.stdout}${result.stderr}`), 'the off mode prints a one-line reminder');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 function main() {
   console.log('Running pre-commit gate tests...');
   testFreezeWritesReviewPatch();
@@ -1405,6 +1500,8 @@ function main() {
   testPlanPolicy();
   testRecordPassPanelRequirement();
   testHookVerifiesRecordedLenses();
+  testLensReportChecksAndSummary();
+  testHookIsOptIn();
   console.log('✅ Pre-commit gate tests passed');
 }
 

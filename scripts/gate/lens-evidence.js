@@ -22,7 +22,10 @@ const lib = require('./lib.js');
 
 const USAGE = [
   'Usage: npm run gate:lens -- --name <lens> --verdict PASS|FAIL --findings <int>',
+  '       [--fixed <int>] [--high <int>] [--model <id>] [--report <file>]',
   '       [--script-catchable <int>] [--tokens <int>] [--notes "text"]',
+  'Record the FIRST-round counts: --findings raised, --fixed fixed since, --high unfixed high/critical.',
+  'The report (--report file or --notes) holds the finding table, or a `checked:` line when clean.',
   'Run `npm run gate:freeze` first: the evidence binds to manifest.stagedHash.',
 ];
 
@@ -34,10 +37,14 @@ function flagValue(argv, index) {
 }
 
 function parseArgs(argv) {
-  const options = { name: null, verdict: null, findings: null, scriptCatchable: null, tokens: null, notes: null, help: false };
+  const options = { name: null, verdict: null, findings: null, scriptCatchable: null, tokens: null, notes: null, fixed: null, high: null, model: null, report: null, help: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--help' || arg === '-h') {
+    const extra = ['fixed', 'high', 'model', 'report'].find((key) => arg === `--${key}` || arg.startsWith(`--${key}=`));
+    if (extra) {
+      options[extra] = arg.includes('=') ? arg.slice(extra.length + 3) || null : flagValue(argv, i);
+      i += arg.includes('=') ? 0 : 1;
+    } else if (arg === '--help' || arg === '-h') {
       options.help = true;
     } else if (arg === '--name') {
       options.name = flagValue(argv, i);
@@ -126,12 +133,27 @@ function main() {
   };
   const scriptCatchable = optionalInt(options.scriptCatchable, '--script-catchable');
   const tokens = optionalInt(options.tokens, '--tokens');
-  if (!scriptCatchable.ok || !tokens.ok) {
+  const fixed = optionalInt(options.fixed, '--fixed');
+  const high = optionalInt(options.high, '--high');
+  if (!scriptCatchable.ok || !tokens.ok || !fixed.ok || !high.ok) {
     return 1;
   }
-  if (scriptCatchable.value !== null && scriptCatchable.value > findings) {
-    console.error('❌ gate:lens: --script-catchable cannot exceed --findings.');
+  if ([scriptCatchable, fixed, high].some((n) => n.value !== null && n.value > findings)) {
+    console.error('❌ gate:lens: --script-catchable, --fixed and --high cannot exceed --findings.');
     return 1;
+  }
+  if (options.model !== null && !/^[\w./:-]+$/.test(options.model)) {
+    console.error('❌ gate:lens: --model may only hold letters, digits and . / : _ -.');
+    return 1;
+  }
+  let report = options.notes && options.notes.trim();
+  if (options.report) {
+    try {
+      report = fs.readFileSync(path.resolve(repoRoot, options.report), 'utf8').trim();
+    } catch (err) {
+      console.error(`❌ gate:lens cannot read --report ${options.report}: ${err.message}`);
+      return 1;
+    }
   }
 
   const manifest = lib.readJson(lib.manifestPath(repoRoot));
@@ -172,15 +194,21 @@ function main() {
     `stagedHash: ${manifest.stagedHash}`,
     `verdict: ${options.verdict}`,
     `findings: ${findings}`,
+    ...(fixed.value === null ? [] : [`fixed: ${fixed.value}`]),
+    ...(high.value === null ? [] : [`high: ${high.value}`]),
+    ...(options.model ? [`model: ${options.model}`] : []),
     `createdAt: ${new Date().toISOString()}`,
   ];
-  const notes = options.notes && options.notes.trim();
-  fs.writeFileSync(evidencePath, `${lines.join('\n')}\n${notes ? `\n${notes}\n` : ''}`);
+  fs.writeFileSync(evidencePath, `${lines.join('\n')}\n${report ? `\n${report}\n` : ''}`);
 
   const metric = {
     lens: options.name.toLowerCase(),
     verdict: options.verdict,
     findings,
+    fixed: fixed.value,
+    high: high.value,
+    model: options.model,
+    source: 'local',
     scriptCatchable: scriptCatchable.value,
     tokens: tokens.value,
     stagedHash: manifest.stagedHash,
@@ -191,7 +219,7 @@ function main() {
   console.log(`✅ Lens evidence recorded: ${options.name} ${options.verdict} (${findings} finding(s))`);
   console.log(`   File:  ${evidencePath}`);
   console.log(`   Bound: ${manifest.stagedHash}`);
-  console.log('   Record the panel with `npm run gate:pass -- --verdict PASS --lenses <names>`.');
+  console.log('   When every lens is recorded: `npm run gate:pass -- --verdict PASS --lenses <names>`, then `npm run gate:summary`.');
   return 0;
 }
 

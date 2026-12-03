@@ -2,7 +2,13 @@
 
 - [ ] Briefly describe what changed and why.
 
-## Validation
+## Lens summary
+
+<!-- Paste the output of `npm run gate:summary`. -->
+
+- [ ] Risk path: I read the diff (only if the summary flags a risk path)
+
+## Test plan
 
 - [ ] `npm run doctor`
 - [ ] Any additional checks run (if applicable):
