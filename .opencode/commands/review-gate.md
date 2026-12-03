@@ -63,12 +63,15 @@ Scope: staged changes. Extra lenses or notes: $ARGUMENTS
    re-freeze, re-record that lens with its **first-round** table, `--findings` and
    `--fixed` (the findings were raised and fixed); never with the zeros of a clean
    re-review.
-7. **Pass and summary.** Record the pass with
-   `npm run gate:pass -- --verdict PASS --lenses <names>`, then run `npm run gate:summary`
-   (it also writes `.gate/summary.md`) and paste its output into the PR body.
+7. **Pass and summary.** If `package.json` defines `gate:pass` and `gate:summary`,
+   record the pass with `npm run gate:pass -- --verdict PASS --lenses <names>`, then run
+   `npm run gate:summary` (it also writes `.gate/summary.md`) and paste its output into
+   the PR body. Otherwise skip this step, and say in step 8 that no pass was recorded.
+   If the project has `scripts/gate/` but not these scripts, report that as a failure.
 8. **Report.** Show the outcome (the judge's, or your merge of 2 lenses), the merged findings, and per lens: findings,
    script-catchable findings, and tokens if known. For each script-catchable finding,
-   name the check that should catch it next time.
+   name the check that should catch it next time. Without `gate:summary`, also say
+   whether security-relevant paths changed; if they did, tell the user to read the diff.
 
 ## Cycles
 
@@ -80,7 +83,7 @@ a security-relevant path, which `gate:freeze` reports (the list is `SECURITY_PAT
 in `scripts/gate/lib.js`). After that, stop and ask the user how to proceed. Do not run
 another round unasked.
 
-The agent records the evidence and the pass; the user's decision is the merge. When the
-summary starts with `Risk path: read the diff`, say so in the PR so the user reads the diff
-rather than merging from the summary. The local pre-commit hook enforces the pass only
-where `git config gate.required true` is set.
+The user's decision is the merge. Where the gate scripts exist, the agent also records
+the evidence and the pass, and when the summary starts with `Risk path: read the diff`,
+says so in the PR so the user reads the diff rather than merging from the summary. The
+local pre-commit hook enforces the pass only where `git config gate.required true` is set.
