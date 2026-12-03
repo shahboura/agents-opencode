@@ -94,9 +94,13 @@ Get up and running with OpenCode agents in under 5 minutes.
    It freezes the staged diff, runs your checks, sends the diff to the `@review` lenses,
    and reports the judge's outcome.
 
-4. For enforcement, copy `templates/ci/review-gate.yml` from the package into
-   `.github/workflows/` and follow `templates/ci/README.md`. See
-   **[Review gate](/review-gate/)**.
+4. For enforcement, write the CI caller and make its jobs required checks:
+
+   ```bash
+   npx agents-opencode --ci   # writes .github/workflows/review-gate.yml
+   ```
+
+   See **[Review gate](/review-gate/#ci-enforcing)**.
 
 ## Install reference
 

@@ -67,6 +67,16 @@ const checks = [
     args: ['scripts/validate-removed-refs.test.js'],
   },
   {
+    name: 'Lint CI templates (actionlint, shellcheck)',
+    command: process.execPath,
+    args: ['scripts/validate-ci-templates.js'],
+  },
+  {
+    name: 'Run CI template lint tests',
+    command: process.execPath,
+    args: ['scripts/validate-ci-templates.test.js'],
+  },
+  {
     name: 'Validate session state',
     command: process.execPath,
     args: ['scripts/validate-session-state.js'],

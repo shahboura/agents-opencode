@@ -17,7 +17,7 @@ argument to scope the task: `/command-name [argument]`.
 
 | Command | Purpose |
 | --- | --- |
-| `/review-gate` | Freeze the staged diff, run the plan's checks, dispatch the lenses, judge |
+| `/review-gate` | Freeze the staged diff, run the plan's checks, dispatch the risk-tiered lenses, judge when 3+ run |
 | `/code-review` | Code and security lenses on a named scope |
 | `/security-audit` | Security lens, citing scanner output |
 | `/architecture-review` | Review design for quality attributes |
@@ -25,8 +25,9 @@ argument to scope the task: `/command-name [argument]`.
 | `/blog-post` | Write a blog post |
 | `/content-review` | Score and critique content quality |
 
-`/review-gate` is the local early warning. The enforcing copy runs in CI from
-`templates/ci/review-gate.yml`; see [Review gate](/review-gate/).
+`/review-gate` is the local early warning. The enforcing copy runs in CI through the
+kit's reusable workflow (`npx agents-opencode --ci` writes the caller); see
+[Review gate](/review-gate/#ci-enforcing).
 
 ## Skills
 

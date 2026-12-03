@@ -117,17 +117,6 @@ function testPureHelpers() {
   assert(lib.isSkipGate({ SKIP_GATE: '1' }), 'SKIP_GATE=1 should be honored');
   assert(!lib.isSkipGate({ SKIP_GATE: '0' }), 'SKIP_GATE=0 should not be honored');
   assert(!lib.isSkipGate({}), 'Absent SKIP_GATE should not be honored');
-
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-marker-'));
-  try {
-    const markerPath = path.join(tmp, 'pass.json');
-    assert(lib.consumeMarker(markerPath) === false, 'Consuming a missing marker is a no-op');
-    fs.writeFileSync(markerPath, '{"verdict":"PASS"}');
-    assert(lib.consumeMarker(markerPath) === true, 'Consuming an existing marker succeeds');
-    assert(!fs.existsSync(markerPath), 'Consumed marker should be removed');
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
 }
 
 function initRepo(dir) {
@@ -280,7 +269,7 @@ function testGitlinkChangesAreVisibleAndGated() {
     recordLenses(tmp, ['code']);
     result = runNode(recordPass, ['--verdict', 'PASS', '--lenses', 'code', '--skip-requirements', 'test fixture only'], tmp, baseEnv());
     assert(result.status === 1, 'gate:pass must refuse a one-lens pass for a gitlink change');
-    assert(/at least 2 lenses/.test(result.stderr), `the refusal should state the panel requirement (stderr: ${result.stderr})`);
+    assert(/requires the base panel/.test(result.stderr), `the refusal should state the panel requirement (stderr: ${result.stderr})`);
     recordLenses(tmp, ['code', 'security']);
     result = runNode(recordPass, ['--verdict', 'PASS', '--lenses', 'code,security', '--skip-requirements', 'gitlink fixture'], tmp, baseEnv());
     assert(result.status === 0, `gate:pass should record a two-lens pass (stderr: ${result.stderr})`);
@@ -453,7 +442,7 @@ function testHookDecisionEndToEnd() {
     assert(fs.existsSync(markerPath), 'Pre-commit must not delete the marker — a failed commit must keep the approval');
 
     // Simulate the post-commit consumption -> the approval is gone.
-    lib.consumeMarker(markerPath);
+    fs.rmSync(markerPath);
     result = runNode(precommit, [], tmp, baseEnv());
     assert(result.status === 1, 'A consumed marker should not allow a second commit');
 
@@ -682,6 +671,56 @@ function testClassifierRules() {
   assert(gitlink.reasons.some((r) => /gitlink/i.test(r) && r.includes('vendor/sub')), 'the reason must name the gitlink path');
   assert(!lib.classifyStagedDiff(['vendor/sub'], { gitlinkPaths: [] }).nonTrivial, 'an empty gitlink list keeps the base rules');
   assert(!lib.classifyStagedDiff(['README.md'], {}).nonTrivial, 'an empty options object keeps the base rules');
+
+  // GATE-6 size bands, at their boundaries.
+  const files = (n) => Array.from({ length: n }, (_, i) => `scripts/f${i}.js`);
+  const sizes = [
+    { name: 'trivial stays trivial', files: ['README.md'], lines: 9999, size: 'trivial' },
+    { name: 'SMALL_FILE_LIMIT files is small', files: files(lib.SMALL_FILE_LIMIT), lines: lib.SMALL_LINE_LIMIT, size: 'small' },
+    { name: 'one file over SMALL_FILE_LIMIT is medium', files: files(lib.SMALL_FILE_LIMIT + 1), lines: 0, size: 'medium' },
+    { name: 'one line over SMALL_LINE_LIMIT is medium', files: files(1), lines: lib.SMALL_LINE_LIMIT + 1, size: 'medium' },
+    { name: 'LARGE_FILE_LIMIT files is medium', files: files(lib.LARGE_FILE_LIMIT), lines: lib.LARGE_LINE_LIMIT, size: 'medium' },
+    { name: 'one file over LARGE_FILE_LIMIT is large', files: files(lib.LARGE_FILE_LIMIT + 1), lines: 0, size: 'large' },
+    { name: 'one line over LARGE_LINE_LIMIT is large', files: files(1), lines: lib.LARGE_LINE_LIMIT + 1, size: 'large' },
+    { name: 'no line count fails closed as large', files: files(1), lines: undefined, size: 'large' },
+    { name: 'a negative line count fails closed as large', files: files(1), lines: -1, size: 'large' },
+  ];
+  for (const c of sizes) {
+    const result = lib.classifyStagedDiff(c.files, { changedLines: c.lines });
+    assert(result.size === c.size, `${c.name}: expected size=${c.size}, got ${result.size}`);
+  }
+
+  // Security-relevant paths decide whether a delta review may run a second round.
+  const security = [
+    ['.github/workflows/validate.yml', true],
+    ['.githooks/pre-commit', true],
+    ['scripts/gate/lib.js', true],
+    ['templates/ci/review-gate.yml', true],
+    ['.opencode/agents/review.md', true],
+    ['.opencode/commands/review-gate.md', true],
+    ['Package.json', true],
+    ['nested/yarn.lock', true],
+    ['scripts/validate-docs.js', false],
+    ['site/src/content/docs/review-gate.md', false],
+    ['.opencode/skills/x/SKILL.md', true],
+    ['.opencode/instructions/review/code-smells.md', true],
+    ['docs/.gitattributes', true],
+    ['opencode.jsonc', true],
+    ['README.md', false],
+  ];
+  for (const [file, expected] of security) {
+    assert((lib.classifyStagedDiff([file]).securityPaths.length > 0) === expected, `${file} security-relevant should be ${expected}`);
+  }
+  const touched = lib.classifyStagedDiff(['scripts/gate/lib.js', 'scripts/other.js']);
+  assert(JSON.stringify(touched.securityPaths) === JSON.stringify(['scripts/gate/lib.js']), 'securityPaths lists only security-relevant paths');
+
+  // Every security-relevant path is also a risk path, so it is never trivial.
+  const risk = lib.RISK_PATH_RULES;
+  const sec = lib.SECURITY_PATH_RULES;
+  for (const prefix of sec.prefixes) {
+    assert(risk.prefixes.some((r) => prefix.startsWith(r)), `security prefix ${prefix} must sit under a risk prefix`);
+  }
+
 }
 
 // Pure marker/lens helpers: legacy markers without a `lenses` array count as 0
@@ -724,9 +763,8 @@ function testMarkerLensCountAndPanelRule() {
   assert(lib.validatePlan(`# P\n\n## Acceptance\n\n- run: npm test${checks}`).acceptance === 0, 'a run: bullet is not a criterion');
   assert(lib.validatePlan(`# P\n\n## Acceptance\n\n- [ ] observable criterion${checks}`).acceptance === 1, 'checkbox criteria count');
   assert(lib.isAllowedLensName('architecture'), 'architecture is an allowed lens');
-  assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: ['code', 'security'], skippedRequirements: 'short' }, hash, lib.classifyStagedDiff(['scripts/gate/lib.js'])).allowed, 'a too-short skip reason must not allow');
 
-  const nonTrivial = lib.classifyStagedDiff(['scripts/gate/lib.js']);
+  const nonTrivial = lib.classifyStagedDiff(['scripts/gate/lib.js'], { changedLines: 10 });
   const trivial = lib.classifyStagedDiff(['README.md']);
   assert(nonTrivial.nonTrivial && !trivial.nonTrivial, 'classification fixtures must match their rule');
   const bound = (name) => ({ name, verdict: 'PASS', findings: 0, stagedHash: hash });
@@ -735,23 +773,42 @@ function testMarkerLensCountAndPanelRule() {
   assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash }, hash, nonTrivial).allowed, 'non-trivial + legacy 0-lens marker must block');
   assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: ['code'] }, hash, nonTrivial).allowed, 'non-trivial + 1 lens must block');
   assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: ['code', 'code'] }, hash, nonTrivial).allowed, 'non-trivial + duplicate lenses must block');
-  assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: ['code', 'security'] }, hash, nonTrivial).allowed, 'non-trivial without requirements must block');
-  assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: ['requirements', 'code'] }, hash, nonTrivial).allowed, 'unbound lens names must not count as a panel');
-  assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [otherSnapshot('requirements'), otherSnapshot('code')] }, hash, nonTrivial).allowed, 'evidence bound to another snapshot must not count');
-  assert(lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('requirements'), bound('code')] }, hash, nonTrivial).allowed, 'non-trivial + requirements + 2 bound lenses must allow');
-  assert(lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('code'), bound('security')], skippedRequirements: 'no behaviour change' }, hash, nonTrivial).allowed, 'a recorded skip reason must allow');
-  assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('code'), bound('security')], skippedRequirements: '   ' }, hash, nonTrivial).allowed, 'a blank skip reason must not allow');
+  assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: ['code', 'security'] }, hash, nonTrivial).allowed, 'unbound lens names must not count as a panel');
+  assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [otherSnapshot('security'), otherSnapshot('code')] }, hash, nonTrivial).allowed, 'evidence bound to another snapshot must not count');
+  // GATE-6 tiering: the base panel (security, code) is enough for a small or
+  // medium diff, with no requirements lens and no skip reason.
+  assert(nonTrivial.size === 'small', 'a one-file risk-path diff is small');
+  assert(lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('code'), bound('security')] }, hash, nonTrivial).allowed, 'small + base panel must allow without requirements');
+  const medium = lib.classifyStagedDiff(['scripts/a.js', 'b.md', 'c.md', 'd.md', 'e.md'], { changedLines: 10 });
+  assert(medium.size === 'medium', 'five files is medium');
+  assert(lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('code'), bound('security')] }, hash, medium).allowed, 'medium + base panel must allow without requirements');
+  assert(lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('code'), bound('security'), bound('ponytail')] }, hash, nonTrivial).allowed, 'extra lenses on top of the base panel must allow');
+  // The base panel is required: any two other lenses are not a panel.
+  let decision = lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('requirements'), bound('code')] }, hash, nonTrivial);
+  assert(!decision.allowed && /missing: security/.test(decision.reason), 'a panel without security must block and name it');
+  decision = lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('requirements'), bound('security')] }, hash, nonTrivial);
+  assert(!decision.allowed && /missing: code/.test(decision.reason), 'a panel without code must block and name it');
+  assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('architecture'), bound('ponytail')], skippedRequirements: 'no behaviour change' }, hash, nonTrivial).allowed, 'a skip reason cannot stand in for the base panel');
+  // A large diff also needs requirements or a recorded skip reason.
+  const large = lib.classifyStagedDiff(['scripts/a.js'], { changedLines: lib.LARGE_LINE_LIMIT + 1 });
+  decision = lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('code'), bound('security')] }, hash, large);
+  assert(!decision.allowed && /large diff requires the requirements lens/.test(decision.reason), 'large + base panel alone must block');
+  assert(lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('code'), bound('security'), bound('requirements')] }, hash, large).allowed, 'large + base panel + requirements must allow');
+  assert(lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('code'), bound('security')], skippedRequirements: 'no behaviour change' }, hash, large).allowed, 'large + a recorded skip reason must allow');
+  assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('code'), bound('security')], skippedRequirements: '   ' }, hash, large).allowed, 'a blank skip reason must not allow a large diff');
+  assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('code'), bound('security')], skippedRequirements: 'short' }, hash, large).allowed, 'a too-short skip reason must not allow a large diff');
+  // A classification with no size band (hand-built) fails closed as large.
+  const sizeless = { nonTrivial: true, reasons: ['x'] };
+  decision = lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('code'), bound('security')] }, hash, sizeless);
+  assert(!decision.allowed && /large diff requires the requirements lens/.test(decision.reason), 'a missing size band must be treated as large');
   assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [{ name: 'code' }] }, hash, nonTrivial).allowed, 'non-trivial + 1 structured lens must block');
-  assert(lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('requirements'), bound('security')] }, hash, nonTrivial).allowed, 'non-trivial + 2 bound structured lenses including requirements must allow');
-  assert(lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash }, hash, trivial).allowed, 'trivial + 0 lenses must allow');
   assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('requirements'), { name: 'code', verdict: 'FAIL' }], skippedRequirements: 'no behaviour change' }, hash, nonTrivial).allowed, 'a FAIL lens must block even without a hash');
   assert(!lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash, lenses: [bound('requirements'), { name: 'code', verdict: 'FAIL' }] }, hash, trivial).allowed, 'a FAIL lens must block a trivial marker too');
-  assertThrows(() => lib.evaluateMarker({ verdict: 'PASS', stagedHash: hash }, hash), /classification/i, 'omitting the classification must throw instead of skipping the lens rule');
   assert(lib.evaluateMarker({ verdict: 'PASS-WITH-CAVEATS', stagedHash: hash, lenses: ['code'] }, hash, nonTrivial).allowed === false, 'panel rule applies to PASS-WITH-CAVEATS too');
 }
 
 // gate:pass must fail closed for non-trivial diffs: fewer than
-// MIN_NON_TRIVIAL_LENSES DISTINCT lenses is refused without writing a marker.
+// the base panel (security, code) is refused without writing a marker.
 // Allowed cases then run the hook to prove record-pass and the hook agree.
 function testRecordPassPanelRequirement() {
   const freeze = path.join(__dirname, 'freeze.js');
@@ -762,7 +819,10 @@ function testRecordPassPanelRequirement() {
     { name: 'non-trivial risk path + 0 lenses refuses', files: { 'scripts/tool.js': 'x\n' }, lenses: [], allowed: false },
     { name: 'non-trivial risk path + 1 lens refuses', files: { 'scripts/tool.js': 'x\n' }, lenses: ['code'], allowed: false },
     { name: 'non-trivial risk path + duplicate lenses refuses', files: { 'scripts/tool.js': 'x\n' }, lenses: ['code', 'code'], allowed: false },
-    { name: 'non-trivial risk path + 2 lenses allows', files: { 'scripts/tool.js': 'x\n' }, lenses: ['requirements', 'code'], allowed: true },
+    { name: 'small risk path + base panel allows without a skip reason', files: { 'scripts/tool.js': 'x\n' }, lenses: ['security', 'code'], allowed: true },
+    { name: 'small risk path + 2 lenses without security refuses', files: { 'scripts/tool.js': 'x\n' }, lenses: ['requirements', 'code'], allowed: false, refusal: /missing: security/ },
+    { name: 'large diff + base panel alone refuses', files: { 'scripts/tool.js': 'x\n'.repeat(lib.LARGE_LINE_LIMIT + 1) }, lenses: ['security', 'code'], record: true, allowed: false, refusal: /large diff requires the requirements lens/ },
+    { name: 'large diff + base panel + requirements allows', files: { 'scripts/tool.js': 'x\n'.repeat(lib.LARGE_LINE_LIMIT + 1) }, lenses: ['security', 'code', 'requirements'], allowed: true },
     { name: 'non-trivial file count + 0 lenses refuses', files: { 'docs/a.md': 'a\n', 'docs/b.md': 'b\n', 'docs/c.md': 'c\n' }, lenses: [], allowed: false },
     { name: 'trivial 2 files + 0 lenses allows', files: { 'docs/a.md': 'a\n', 'docs/b.md': 'b\n' }, lenses: [], allowed: true },
   ];
@@ -778,7 +838,7 @@ function testRecordPassPanelRequirement() {
       assert(result.status === 0, `${c.name}: freeze should succeed`);
 
       const lensArgs = c.lenses.length > 0 ? ['--lenses', c.lenses.join(',')] : [];
-      if (c.allowed) {
+      if (c.allowed || c.record) {
         recordLenses(tmp, c.lenses);
       }
       result = runNode(recordPass, ['--verdict', 'PASS', ...lensArgs], tmp, baseEnv());
@@ -798,7 +858,8 @@ function testRecordPassPanelRequirement() {
         assert(result.status === 1, `${c.name}: record-pass should refuse`);
         assert(!fs.existsSync(markerPath), `${c.name}: refused pass must not write the marker`);
         assert(/non-trivial/i.test(result.stderr), `${c.name}: refusal should explain the non-trivial rule`);
-        assert(/at least 2 lenses/.test(result.stderr), `${c.name}: refusal should state the lens requirement`);
+        assert((c.refusal || /requires the base panel \(security, code\); missing: /).test(result.stderr), `${c.name}: refusal should state the lens requirement (stderr: ${result.stderr})`);
+        assert(/Panel for this \w+ diff: security, code/.test(result.stderr), `${c.name}: refusal should name the panel for this diff size`);
         const firstFile = Object.keys(c.files)[0];
         assert(result.stderr.includes(firstFile), `${c.name}: refusal should name the staged files`);
         const distinctLenses = new Set(c.lenses.map((lens) => lens.trim().toLowerCase())).size;
@@ -824,8 +885,10 @@ function testHookVerifiesRecordedLenses() {
   const cases = [
     { name: 'non-trivial + legacy marker (no lenses) blocks', files: { 'scripts/tool.js': 'x\n' }, lenses: undefined, allowed: false },
     { name: 'non-trivial + 1-lens marker blocks', files: { 'scripts/tool.js': 'x\n' }, lenses: ['code'], allowed: false },
-    { name: 'non-trivial + 2 bound-lens marker allows', files: { 'scripts/tool.js': 'x\n' }, lenses: ['requirements', 'code'], bound: true, allowed: true },
-    { name: 'non-trivial + 2 unbound lens names blocks', files: { 'scripts/tool.js': 'x\n' }, lenses: ['requirements', 'code'], allowed: false },
+    { name: 'non-trivial + bound base-panel marker allows', files: { 'scripts/tool.js': 'x\n' }, lenses: ['security', 'code'], bound: true, allowed: true },
+    { name: 'large + bound base panel without requirements blocks', files: { 'scripts/tool.js': 'x\n'.repeat(lib.LARGE_LINE_LIMIT + 1) }, lenses: ['security', 'code'], bound: true, allowed: false },
+    { name: 'large + bound base panel + skip reason allows', files: { 'scripts/tool.js': 'x\n'.repeat(lib.LARGE_LINE_LIMIT + 1) }, lenses: ['security', 'code'], bound: true, skip: 'generated fixture', allowed: true },
+    { name: 'non-trivial + 2 unbound lens names blocks', files: { 'scripts/tool.js': 'x\n' }, lenses: ['security', 'code'], allowed: false },
     { name: 'non-trivial + hand-written bogus lens blocks', files: { 'scripts/tool.js': 'x\n' }, lenses: ['code', 'bogus'], allowed: false },
     { name: 'trivial + legacy marker (no lenses) allows', files: { 'README.md': 'x\n' }, lenses: undefined, allowed: true },
   ];
@@ -844,6 +907,9 @@ function testHookVerifiesRecordedLenses() {
         marker.lenses = c.bound
           ? c.lenses.map((name) => ({ name, verdict: 'PASS', findings: 0, stagedHash: manifest.stagedHash }))
           : c.lenses;
+      }
+      if (c.skip) {
+        marker.skippedRequirements = c.skip;
       }
       fs.mkdirSync(path.join(tmp, '.gate'), { recursive: true });
       fs.writeFileSync(path.join(tmp, '.gate', 'pass.json'), `${JSON.stringify(marker, null, 2)}\n`);
@@ -1081,9 +1147,6 @@ function testPlanPolicy() {
     result = runNode(recordPass, ['--verdict', 'PASS', '--lenses', 'code,bogus', '--skip-requirements', 'test fixture only'], tmp, baseEnv());
     assert(result.status === 1 && /unknown lens/i.test(result.stderr), 'gate:pass must reject unknown lens names');
 
-    result = runNode(recordPass, ['--verdict', 'PASS', '--lenses', 'code,security'], tmp, baseEnv());
-    assert(result.status === 1 && /requirements/i.test(result.stderr), 'gate:pass must require requirements or a skip reason');
-
     fs.writeFileSync(path.join(gate, 'plan.md'), `${planText}\n- edited after freeze\n`);
     result = runNode(recordPass, ['--verdict', 'PASS', '--lenses', 'code,security', '--skip-requirements', 'test fixture only'], tmp, baseEnv());
     assert(result.status === 1 && /plan\.md changed/i.test(result.stderr), 'gate:pass must refuse a plan edited after the freeze');
@@ -1104,9 +1167,13 @@ function testPlanPolicy() {
     const marker = JSON.parse(fs.readFileSync(path.join(gate, 'pass.json'), 'utf8'));
     assert(marker.skippedRequirements === 'no behaviour change', 'the marker must record the skip reason');
 
-    recordLenses(tmp, ['architecture', 'code']);
-    result = runNode(recordPass, ['--verdict', 'PASS', '--lenses', 'architecture,code', '--skip-requirements', 'no behaviour change'], tmp, baseEnv());
-    assert(result.status === 0, `gate:pass should accept the architecture lens (stderr: ${result.stderr})`);
+    result = runNode(recordPass, ['--verdict', 'PASS', '--lenses', 'code,security'], tmp, baseEnv());
+    assert(result.status === 0, `gate:pass should accept the base panel on a small diff with no skip reason (stderr: ${result.stderr})`);
+    assert(JSON.parse(fs.readFileSync(path.join(gate, 'pass.json'), 'utf8')).skippedRequirements === undefined, 'no skip reason is recorded when none was given');
+
+    recordLenses(tmp, ['architecture']);
+    result = runNode(recordPass, ['--verdict', 'PASS', '--lenses', 'architecture,code,security'], tmp, baseEnv());
+    assert(result.status === 0, `gate:pass should accept the architecture lens on top of the base panel (stderr: ${result.stderr})`);
 
     // A stale manifest must not satisfy the hook's plan binding.
     const precommit = path.join(__dirname, 'precommit-check.js');
@@ -1172,12 +1239,13 @@ function testReviewPatchFallsBackWhenFilteredEmpty() {
   }
 }
 
-// The review excludes are copied into the /review-gate command and the CI
-// template (they run where this script is not installed); keep them in step.
+// The review excludes are copied into the /review-gate command, the reusable CI
+// workflow, and its self-hosted copy in templates/ci/README.md (they run where
+// this script is not installed); keep them in step.
 function testReviewExcludesMatchCopies() {
   const { REVIEW_EXCLUDES } = require('./freeze.js');
   const root = path.join(__dirname, '..', '..');
-  for (const rel of ['.opencode/commands/review-gate.md', 'templates/ci/review-gate.yml']) {
+  for (const rel of ['.opencode/commands/review-gate.md', '.github/workflows/review-gate.yml', 'templates/ci/README.md']) {
     const text = fs.readFileSync(path.join(root, rel), 'utf8');
     for (const spec of REVIEW_EXCLUDES) {
       assert(text.includes(spec), `${rel} is missing the review exclude ${spec}`);
@@ -1214,6 +1282,92 @@ function testLensMetricsLog() {
   }
 }
 
+// GATE-6: countStagedLines sums text records and counts a binary file as more
+// than LARGE_LINE_LIMIT; gate:freeze prints the size band and the panel the
+// runner reads to pick lenses.
+function testLineCountAndFreezePanel() {
+  const cases = [
+    {
+      name: 'small diff with an added file suggests ponytail',
+      files: { 'scripts/tool.js': 'a\nb\n', 'docs/new.md': 'x\n' },
+      lines: 3,
+      expect: [/Size: +small \(2 file\(s\), 3 changed line\(s\)\)/, /Panel: +security, code \+ ponytail \(2 added file\(s\)\)/, /Security: +no security-relevant paths/],
+      reject: [/requirements \(large diff/],
+    },
+    {
+      name: 'a binary file makes the diff large',
+      files: { 'scripts/tool.js': 'a\n', 'assets/blob.bin': Buffer.from([0, 1, 2, 0, 3]) },
+      lines: 1 + lib.LARGE_LINE_LIMIT + 1,
+      expect: [/Size: +large/, /requirements \(large diff/],
+      reject: [],
+    },
+    {
+      name: 'a gate script is security-relevant',
+      files: { 'scripts/gate/x.js': 'a\n' },
+      lines: 1,
+      expect: [/Security: +1 security-relevant path\(s\); a second delta round is allowed/],
+      reject: [],
+    },
+    {
+      name: 'a trivial diff prints no panel',
+      files: { 'README.md': 'a\n' },
+      lines: 1,
+      expect: [],
+      reject: [/Panel:/, /Size:/],
+    },
+  ];
+  for (const c of cases) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-size-'));
+    try {
+      initRepo(tmp);
+      writeFiles(tmp, c.files);
+      run('git', ['add', '-A'], { cwd: tmp });
+      const counted = lib.countStagedLines(tmp);
+      assert(counted === c.lines, `${c.name}: expected ${c.lines} counted lines, got ${counted}`);
+      const result = freezeRepo(tmp);
+      assert(result.status === 0, `${c.name}: freeze should succeed (stderr: ${result.stderr})`);
+      for (const re of c.expect) {
+        assert(re.test(result.stdout), `${c.name}: freeze output should match ${re} (stdout: ${result.stdout})`);
+      }
+      for (const re of c.reject) {
+        assert(!re.test(result.stdout), `${c.name}: freeze output must not match ${re}`);
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+}
+
+// GATE-6: the tier limits and path lists are written out in prose for people
+// and for the CI runner, which cannot run gate:freeze. Keep them tied to lib.js.
+function testTierDocsMatchLib() {
+  const repoRoot = path.join(__dirname, '..', '..');
+  const read = (rel) => fs.readFileSync(path.join(repoRoot, ...rel.split('/')), 'utf8').replace(/\s+/g, ' ');
+  const doc = read('site/src/content/docs/review-gate.md');
+  const S = lib.SMALL_FILE_LIMIT;
+  const SL = lib.SMALL_LINE_LIMIT;
+  const L = lib.LARGE_FILE_LIMIT;
+  const LL = lib.LARGE_LINE_LIMIT;
+  for (const phrase of [`at most ${S} files and ${SL} lines`, `up to ${L} files and ${LL} lines`, `more than ${L} files or ${LL} lines`]) {
+    assert(doc.includes(phrase), `review-gate docs must state the size band "${phrase}"`);
+  }
+  for (const rel of ['CONTRIBUTING.md', '.opencode/agents/gatekeeper.md', '.opencode/commands/review-gate.md']) {
+    const text = read(rel);
+    assert(text.includes(`more than ${L} files`) && text.includes(`${LL}`), `${rel} must state the large-diff limits (${L} files, ${LL} lines)`);
+    assert(/binary/i.test(text), `${rel} must say a binary file makes the diff large`);
+  }
+  const docLower = doc.toLowerCase();
+  const contributingLower = read('CONTRIBUTING.md').toLowerCase();
+  const risk = lib.RISK_PATH_RULES;
+  for (const entry of [...risk.prefixes, ...risk.rootFiles, ...risk.anyDepthNames]) {
+    assert(docLower.includes(`\`${entry}\``), `review-gate docs must list risk path \`${entry}\``);
+    assert(contributingLower.includes(`\`${entry}\``), `CONTRIBUTING.md must list risk path \`${entry}\``);
+  }
+  for (const prefix of lib.SECURITY_PATH_RULES.prefixes) {
+    assert(doc.includes(`\`${prefix}\``), `review-gate docs must list security-relevant path \`${prefix}\``);
+  }
+}
+
 function main() {
   console.log('Running pre-commit gate tests...');
   testFreezeWritesReviewPatch();
@@ -1233,6 +1387,8 @@ function main() {
   testRecordPassRequiresMatchingManifest();
   testRecordPassRequiresExplicitVerdict();
   testClassifierRules();
+  testLineCountAndFreezePanel();
+  testTierDocsMatchLib();
   testMarkerLensCountAndPanelRule();
   testLensEvidenceHelpers();
   testRecordPassBindsLensEvidence();

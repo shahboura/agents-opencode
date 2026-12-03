@@ -4,7 +4,17 @@
     ".": {
       "release-type": "node",
       "package-name": "agents-opencode",
-      "component": "agents-opencode"
+      "component": "agents-opencode",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": ".github/workflows/review-gate.yml"
+        },
+        {
+          "type": "generic",
+          "path": "templates/ci/review-gate.yml"
+        }
+      ]
     }
   },
   "release-type": "node",

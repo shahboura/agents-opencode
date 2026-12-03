@@ -17,9 +17,10 @@ review (Tier 2).
 
 The gate runs in three places:
 
-- **CI (enforcing):** `templates/ci/review-gate.yml` runs the deterministic checks, then
-  the lenses and a judge on every pull request. Required status checks plus branch
-  protection are what actually stop a merge; see `templates/ci/README.md`.
+- **CI (enforcing):** the kit's reusable `review-gate` workflow runs the deterministic
+  checks, then the lenses (and a judge when 3 or more run) on every pull request.
+  Required status checks plus branch protection are what actually stop a merge; see
+  [CI (enforcing)](#ci-enforcing).
 - **`/review-gate` (local early warning):** the same lenses on the staged diff, before a
   commit or PR.
 - **The pre-commit hook (this repo):** a stricter local gate that refuses a commit
@@ -37,7 +38,28 @@ The pre-report review exists because a permissions or agent change cannot be un-
 later commit: reviewing only at commit means the change is already presented as done, and its
 blast radius (every installed project) went unexamined.
 
-This page is the **canonical full spec**. `/review-gate` and the CI template follow it.
+This page is the **canonical full spec**. `/review-gate` and the CI workflow follow it.
+
+## CI (enforcing)
+
+The kit publishes a reusable workflow, `shahboura/agents-opencode/.github/workflows/review-gate.yml`.
+Your repository keeps a short caller that pins it to a release:
+
+```bash
+npx agents-opencode --ci   # writes .github/workflows/review-gate.yml
+```
+
+`--ci` never overwrites an existing file and prints the branch-protection steps. `--update`
+moves the pinned tag only while the file is still what the installer wrote. Keep the tag
+current with a Dependabot `github-actions` entry.
+
+The workflow runs `checks`, `secrets` (gitleaks), `dependencies` (`npm audit`), and
+`semgrep`, then `ai-review`. `ai-review` installs the kit at the workflow's own release and
+runs the `gatekeeper` agent, so the reviewer's agents never come from the pull request. A
+missing or malformed outcome fails the job. `fail-on: changes-requested` tightens it.
+
+Inputs, secrets, required check names, and a self-hosted copy are in
+`templates/ci/README.md`.
 
 ## Tier 1 - Automated Harness
 
@@ -90,7 +112,7 @@ Each lens records hash-bound evidence before the gate can pass:
 
 ```bash
 npm run gate:lens -- --name code --verdict PASS --findings 3 --script-catchable 1   # repeat per lens
-npm run gate:pass -- --verdict PASS --lenses requirements,code,security
+npm run gate:pass -- --verdict PASS --lenses security,code
 ```
 
 `gate:lens` copies `stagedHash` from `.gate/manifest.json`. `gate:pass` refuses stale,
@@ -105,22 +127,49 @@ survives commits. See [Tuning the gate](#tuning-the-gate).
 
 `--lenses` accepts only `requirements`, `code`, `security`, `ux-responsive`,
 `architecture`, and `ponytail`.
-A non-trivial diff must include `requirements`, or record why it does not apply:
+
+### Tiering
+
+A lens run costs roughly the same whatever the diff size: most of its cost is reading
+the brief, the plan, and the surrounding files. So the panel is sized by risk, not run
+in full every time.
+
+| Size | Files / changed lines | Required panel |
+|---|---|---|
+| small | at most 3 files and 150 lines | `security`, `code` |
+| medium | up to 12 files and 600 lines | `security`, `code` |
+| large | more than 12 files or 600 lines, or any binary file | `security`, `code`, and `requirements` or a skip reason |
+
+`gate:freeze` prints the size, the panel, and whether security-relevant paths changed.
+`gate:pass` and the pre-commit hook enforce the required panel. A large diff records why
+`requirements` does not apply:
 
 ```bash
-npm run gate:pass -- --verdict PASS --lenses code,security \
-  --skip-requirements "no behaviour change"
+npm run gate:pass -- --verdict PASS --lenses security,code \
+  --skip-requirements "generated files only"
 ```
+
+The runner adds the other lenses by judgment:
+
+- `requirements` when `## Acceptance` has a criterion no `## Checks` command decides.
+- `architecture` when a shared module or public contract changes.
+- `ponytail` when the diff adds files, options, or abstractions.
+- `ux-responsive` when UI changes.
+- A `judge` pass only when 3 or more lenses ran. With 2, the runner merges the reports
+  by the judge's rules.
+
+Each lens brief carries only that lens's row from the table below, the frozen patch,
+the plan, and the files the lens needs, not the whole `review` agent spec.
 
 ### Lenses
 
 | Lens | Runs when | Focus |
 |---|---|---|
-| requirements | features / behavior changes | the plan's `## Acceptance` criteria met; nothing out of scope |
-| code | whenever Tier 2 triggers | logic errors, correctness, maintainability, tests, performance (complexity, N+1, allocations, caching, index use, pooling, async patterns) |
-| security | security surface touched | vulnerabilities, secrets, PII, authn/authz, dependency and license risk; cites scanner output when the brief includes it |
+| requirements | large diffs, or `## Acceptance` criteria no check decides | the plan's `## Acceptance` criteria met; nothing out of scope |
+| code | every non-trivial diff | logic errors, correctness, maintainability, tests, performance (complexity, N+1, allocations, caching, index use, pooling, async patterns) |
+| security | every non-trivial diff | vulnerabilities, secrets, PII, authn/authz, dependency and license risk; cites scanner output when the brief includes it |
 | ux-responsive | UI / markup changes | accessibility, responsive logic, input modes, loading/empty/error states, against `.opencode/instructions/review/design-review.md` |
-| architecture | a new module, layer, dependency, or abstraction | reuse of an existing capability, boundary and layer fit, responsibility and state placement (Feature Envy, Shotgun Surgery, Divergent Change, Middle Man) |
+| architecture | a shared module or public contract changes | reuse of an existing capability, boundary and layer fit, responsibility and state placement (Feature Envy, Shotgun Surgery, Divergent Change, Middle Man) |
 | ponytail | the diff adds files, options, or abstractions | Speculative Generality and the deletion test — what the change should delete, inline, or not build; code that re-implements an existing helper, the standard library, or an installed dependency. Never asks to cut validation, error handling, security, or accessibility |
 
 Precondition for the requirements lens: the plan states concrete acceptance criteria
@@ -131,9 +180,11 @@ not freezable.
 ### Triage and decision panel
 
 1. Classify each finding: critical / high / medium / low. Dedupe across lenses by
-   `file:line` + finding. A `judge` pass of `@review` does the merge and returns one
-   outcome: approve, approve-with-comments, or changes-requested. Lens-reported severity
-   is authoritative - the judge and the author may escalate but never downgrade it.
+   `file:line` + finding. With 3 or more lenses a `judge` pass of `@review` does the
+   merge; with 2 the runner does, by the same rules. Either returns one outcome:
+   approve, approve-with-comments, or changes-requested, taken from the severity column
+   (a `high` row means changes-requested even under a lens's PASS verdict). Lens-reported
+   severity is authoritative - the judge and the author may escalate but never downgrade it.
 2. Apply objective, low-risk findings directly (style, minor perf, clarity).
 3. Declined **blocking** findings (critical, or any security / data-loss /
    requirement-miss at any severity) go to a **user decision panel** - the
@@ -168,9 +219,18 @@ Rationale table - declined non-critical findings:
 
 - A **cycle** is one review pass: the initial panel is cycle 1, and a scoped delta
   re-review of the fixes is cycle 2.
-- Maximum **2 cycles** per gate (initial panel plus at most one delta re-review).
-- Binding task budget: **8 pre-commit reviewer dispatches** per task (a full panel = 4;
-  delta re-reviews dispatch only the affected lenses), plus **up to 2 plan-review
+- **One delta round by default.** It re-runs only the lenses whose blocking findings
+  were fixed: `critical` or `high` findings, or those behind a changes-requested
+  outcome. Fixes for other `medium` and `low` findings need none. A second delta round
+  runs only when the new changes touch a security-relevant path, which `gate:freeze`
+  reports: `.github/`, `.githooks/`, `scripts/gate/`, `templates/ci/`,
+  `.opencode/agents/`, `.opencode/commands/`, `.opencode/instructions/`,
+  `.opencode/lib/`, `.opencode/plugins/`, `.opencode/skills/`, the root risk files
+  listed under [Enforcement](#enforcement), a lockfile, or a `.gitattributes`. Every
+  security-relevant path is also a risk path. Later rounds return mostly test-quality
+  nits.
+- Binding task budget: **8 pre-commit reviewer dispatches** per task (the base panel =
+  2; delta re-reviews dispatch only the affected lenses), plus **up to 2 plan-review
   dispatches** (initial plan review + one re-review). It **supersedes per-loop caps**.
 - A lens that exhausts its step budget returns **PARTIAL**, and a lens with no readable patch
   returns **INSUFFICIENT_DIFF**. Neither is a verdict: re-freeze the patch if it is missing, then
@@ -222,7 +282,8 @@ both to `.gate/metrics.jsonl`. Read it as cost and value per lens:
 - A lens whose findings are mostly script-catchable should hand that check to a linter,
   test, or scanner in the CI template, and add the pattern to its do-not-flag list.
 - A lens that rarely finds anything on a kind of change should stop running on it.
-- A delta re-review only needs the lenses whose findings were fixed.
+- A delta re-review only needs the lenses whose blocking findings were fixed, for one
+  round (see [Cycles and Budget](#cycles-and-budget)).
 
 ## Enforcement
 
@@ -238,7 +299,7 @@ Flow for each push:
 ```bash
 npm run gate:freeze                          # .gate/diff.patch + .gate/manifest.json
 # Tier 1 (npm run doctor) + Tier 2 lenses review the frozen diff
-npm run gate:pass -- --verdict PASS --lenses requirements,code,security
+npm run gate:pass -- --verdict PASS --lenses security,code
 git commit                                   # pre-commit verifies; post-commit consumes
 ```
 
@@ -248,9 +309,10 @@ lets npm swallow `--verdict`, and the command now fails with a usage error inste
 silently recording PASS.
 
 A **risk path** is any staged path under `scripts/`, `.opencode/`, `.github/`, `.githooks/`,
-`site/`, `evals/`, or `adapters/`; the root files `install.js`, `package.json`,
-`opencode.json`, `AGENTS.md`, `.gitleaks.toml`, `.gitmodules`, or `.npmrc`; any
-`package-lock.json`; or a staged gitlink (its referenced content is not reviewable
+`site/`, `evals/`, `adapters/`, or `templates/ci/`; the root files `install.js`,
+`package.json`, `opencode.json`, `opencode.jsonc`, `AGENTS.md`, `.gitleaks.toml`,
+`.gitmodules`, or `.npmrc`; any `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, or
+`.gitattributes` at any depth; or a staged gitlink (its referenced content is not reviewable
 from the superproject diff).
 
 For a **trivial** diff (≤2 entries, no risk paths, and no gitlinks), `npm run gate:quick` chains
@@ -268,7 +330,8 @@ binds only to the snapshot the lenses reviewed.
 
 **The lens requirement is enforced at the tooling layer** (diff classification and
 lens *cardinality*); lens *names* remain self-reported, like the verdict itself. A
-**non-trivial** diff must record **at least 2 distinct lenses**. Non-trivial means any
+**non-trivial** diff must record **at least 2 distinct lenses**, including `security`
+and `code`, and a large one also `requirements` or a skip reason. Non-trivial means any
 risk path (list above) or **more than 2 staged entries**. Path matching is
 case-insensitive, a rename counts both sides, and duplicate lens names count once.
 `gate:pass` refuses to

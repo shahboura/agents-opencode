@@ -165,6 +165,25 @@ jobs:
           GOPATH="$(go env GOPATH)"
           "$GOPATH/bin/actionlint"
 
+      # GitHub's Ubuntu images ship shellcheck; the apt fallback (signed archive, distro
+      # version) only runs if an image drops it. Version drift there is accepted: this
+      # job has read-only permissions and no credentials.
+      - name: Ensure shellcheck
+        run: |
+          if ! command -v shellcheck >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y shellcheck
+          fi
+          shellcheck --version
+
+      # The templates users copy (templates/ci/) are not under .github/, so lint them
+      # separately; --require-tools fails instead of skipping when a linter is missing.
+      - name: Lint CI templates
+        run: |
+          PATH="$(go env GOPATH)/bin:$PATH"
+          node scripts/validate-ci-templates.js --require-tools
+          node scripts/validate-ci-templates.test.js --require-tools
+
   validation-summary:
     name: Validation Summary
     runs-on: ubuntu-26.04
