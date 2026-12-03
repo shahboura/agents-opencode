@@ -233,7 +233,6 @@ function checkVersion(sourceDir) {
         if (fs.existsSync(packagePath)) {
             const packageData = fileOps.readJsonFile(packagePath, 'package.json', warning);
             if (packageData && packageData.version) {
-                info(`Installing OpenCode Agents v${packageData.version}`);
                 return packageData.version;
             }
         }
@@ -1202,7 +1201,8 @@ function handleCiCaller(sourceDir, projectDir, options) {
         error(`Cannot write ${rel}: ${err.message}`);
         return false;
     }
-    info('\n🔒 Make the review gate enforcing (details: templates/ci/README.md in the package):');
+    console.log();
+    info('🔒 Make the review gate enforcing (details: templates/ci/README.md in the package):');
     info('1. Add the model key as the repository secret ANTHROPIC_API_KEY.');
     info('2. Commit the workflow and open a pull request so the checks run once.');
     info('3. Protect the default branch: require a pull request with one human approval, and the');
@@ -1288,12 +1288,10 @@ function main() {
 
     if (parsed.uninstall) {
         const scopes = getRequestedScopes(parsed, 'uninstall', sourceConfig);
-        for (var i = 0; i < scopes.length; i++) {
-            var scope = scopes[i];
-            var projectDir = scope === 'project' ? (parsed.project || process.cwd()) : null;
+        for (const scope of scopes) {
+            const projectDir = scope === 'project' ? (parsed.project || process.cwd()) : null;
             info(`Uninstalling ${PACKAGE_NAME} from ${scope} scope...`);
-            var ok = uninstallScope({ sourceConfig: sourceConfig, sourceManagedFiles: sourceManagedFiles, scope: scope, projectDir: projectDir });
-            if (!ok) {
+            if (!uninstallScope({ sourceConfig, sourceManagedFiles, scope, projectDir })) {
                 process.exit(1);
             }
         }
@@ -1301,6 +1299,16 @@ function main() {
         success('Uninstallation completed!');
         return;
     }
+
+    const installFor = (operation, version, scope) => {
+        const projectDir = scope === 'project' ? (parsed.project || process.cwd()) : null;
+        if (!installScope({
+            sourceDir, sourceConfig, sourceOpencodeDir, sourceManagedFiles,
+            sourceVersion: version, operation, scope, projectDir, targetRequested: parsed.target,
+        })) {
+            process.exit(1);
+        }
+    };
 
     if (parsed.update) {
         const version = checkVersion(sourceDir);
@@ -1316,23 +1324,8 @@ function main() {
             info(`📦 Updating to version ${version}`);
         }
 
-        for (var j = 0; j < scopes.length; j++) {
-            var scope2 = scopes[j];
-            var projectDir2 = scope2 === 'project' ? (parsed.project || process.cwd()) : null;
-            var ok2 = installScope({
-                sourceDir: sourceDir,
-                sourceConfig: sourceConfig,
-                sourceOpencodeDir: sourceOpencodeDir,
-                sourceManagedFiles: sourceManagedFiles,
-                sourceVersion: version,
-                operation: 'update',
-                scope: scope2,
-                projectDir: projectDir2,
-                    targetRequested: parsed.target,
-            });
-            if (!ok2) {
-                process.exit(1);
-            }
+        for (const scope of scopes) {
+            installFor('update', version, scope);
         }
 
         if (scopes.indexOf('project') !== -1 || parsed.ci) {
@@ -1363,45 +1356,21 @@ function main() {
     }
 
     if (parsed.global) {
-        var ok3 = installScope({
-            sourceDir: sourceDir,
-            sourceConfig: sourceConfig,
-            sourceOpencodeDir: sourceOpencodeDir,
-            sourceManagedFiles: sourceManagedFiles,
-            sourceVersion: version,
-            operation: 'install',
-            scope: 'global',
-            projectDir: null,
-            targetRequested: parsed.target,
-        });
-        if (!ok3) {
-            process.exit(1);
-        }
+        installFor('install', version, 'global');
     } else {
-        var ok4 = installScope({
-            sourceDir: sourceDir,
-            sourceConfig: sourceConfig,
-            sourceOpencodeDir: sourceOpencodeDir,
-            sourceManagedFiles: sourceManagedFiles,
-            sourceVersion: version,
-            operation: 'install',
-            scope: 'project',
-            projectDir: parsed.project || process.cwd(),
-            targetRequested: parsed.target,
-        });
-        if (!ok4) {
-            process.exit(1);
-        }
+        installFor('install', version, 'project');
         if (parsed.ci && !handleCiCaller(sourceDir, parsed.project || process.cwd(), { write: true, refresh: false })) {
             process.exit(1);
         }
     }
 
-    info('\n🎯 Next steps:');
+    console.log();
+    info('🎯 Next steps:');
     info("1. Run 'opencode' to start using the agents");
     info("2. Type '@' to see available agents");
     info("3. Stage a change and run /review-gate");
-    info('\n📚 Documentation: https://github.com/shahboura/agents-opencode');
+    console.log();
+    info('📚 Documentation: https://github.com/shahboura/agents-opencode');
 }
 
 if (require.main === module) {

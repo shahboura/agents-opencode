@@ -204,7 +204,9 @@ function testGlobalAndProjectLifecycle(tmpRoot) {
   assert(!fs.existsSync(path.join(homeDir, '.config', 'opencode', 'state', 'session-state.json')), 'Global install should not create project state template');
   assert(fs.existsSync(path.join(projectDir, 'state', 'session-state.json')), 'Project install should create project state template');
 
-  runInstaller(['--update'], { cwd: projectDir, env });
+  const updateOutput = runInstaller(['--update'], { cwd: projectDir, env });
+  assert(!/Installing OpenCode Agents/.test(updateOutput) && /Updating to version/.test(updateOutput), 'update must print one mode-appropriate version message');
+  assert(!/\[INFO\][ \t]*$/m.test(updateOutput.replace(/\x1b\[[0-9;]*m/g, '')),'no [INFO] prefix on an empty line');
   runInstaller(['--uninstall', '--all'], { cwd: projectDir, env });
 
   assert(!fs.existsSync(globalManifest), 'Global manifest should be removed after uninstall --all');
