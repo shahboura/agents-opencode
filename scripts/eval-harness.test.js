@@ -98,6 +98,34 @@ function testFourSpaceNestedSkillBlockParsed(tmpRoot) {
   );
 }
 
+// Same fail-closed rule as validate-agents.js.
+function testMalformedFrontmatterFailsClosed(tmpRoot) {
+  // [file, frontmatter lines, expected issue]. The old harness accepted cases
+  // 2-5; the rest guard against regressing what it already caught.
+  const deny = ['permission:', '  "*": "deny"'];
+  const cases = [
+    ['agents/inline-permission.md', ['---', 'permission: {}', '---'], /inline value \(fail-closed\)/],
+    ['agents/duplicate-permission.md', ['---', ...deny, 'permission:', '  "*": "allow"', '---'], /duplicate 'permission' block/],
+    ['agents/inline-skill.md', ['---', ...deny, '  skill: allow', '---'], /permission\.skill must be a single block mapping/],
+    ['agents/duplicate-task.md', ['---', ...deny, '  task:', '    "*": "deny"', '  task:', '    "*": "allow"', '---'], /permission\.task must be a single block mapping/],
+    ['commands/empty-description.md', ['---', 'description:', 'agent: review', 'subtask: true', '---'], /Missing required frontmatter field: description/],
+    ['agents/unterminated-fence.md', ['---', ...deny], /missing frontmatter/],
+    // A loader may end frontmatter at `---x`, hiding the deny block below it.
+    ['agents/dash-line.md', ['---', 'description: x', '---x', ...deny, '---'], /missing frontmatter/],
+    ['agents/quoted-comment.md', ['---', 'permission:', '  "*": "deny # x"', '---'], /must include "\*": "deny"/],
+  ];
+  for (const [file, lines, expected] of cases) {
+    const fixture = path.join(tmpRoot, `malformed-${path.basename(file, '.md')}`);
+    copyDirectory(path.join(fixturesRoot, 'valid'), fixture);
+    fs.mkdirSync(path.join(fixture, '.opencode', path.dirname(file)), { recursive: true });
+    fs.writeFileSync(path.join(fixture, '.opencode', file), [...lines, ''].join('\n'));
+
+    const result = runHarness(repoRoot, ['--root', fixture]);
+    assert(result.status !== 0, `Expected malformed frontmatter (${file}) to fail the harness`);
+    assert(expected.test(result.output), `Expected ${expected} for malformed frontmatter (${file})`);
+  }
+}
+
 function main() {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-opencode-eval-harness-'));
 
@@ -106,6 +134,7 @@ function main() {
     testValidFixturePasses(tmpRoot);
     testNegativeFixtureFails(tmpRoot);
     testFourSpaceNestedSkillBlockParsed(tmpRoot);
+    testMalformedFrontmatterFailsClosed(tmpRoot);
     console.log('✅ Agent eval harness tests passed');
   } catch (err) {
     console.error('❌ Agent eval harness tests failed');

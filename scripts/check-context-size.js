@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { getGlobalConfigDir } = require('./lib/paths.js');
+const { frontmatterOf, descriptionOf } = require('./lib/opencode-schema');
 
 // Colors for output (matches install.js pattern)
 const colors = {
@@ -65,26 +66,8 @@ function countWords(text) {
 }
 
 function extractDescription(content) {
-  const frontmatter = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (!frontmatter) return '';
-
-  const lines = frontmatter[1].split(/\r?\n/);
-  const start = lines.findIndex((line) => /^description\s*:/.test(line));
-  if (start === -1) return '';
-
-  const inline = lines[start].replace(/^description\s*:\s*/, '').trim();
-  if (inline && !/^[>|][+-]?$/.test(inline)) {
-    return inline;
-  }
-
-  // Folded (>) or literal (|) block: gather indented continuation lines.
-  const block = [];
-  for (const line of lines.slice(start + 1)) {
-    if (!line.trim()) continue;
-    if (!/^\s/.test(line)) break;
-    block.push(line.trim());
-  }
-  return block.join(' ');
+  const frontmatter = frontmatterOf(content);
+  return (frontmatter && descriptionOf(frontmatter)) || '';
 }
 
 function checkSkillContextBudgets() {

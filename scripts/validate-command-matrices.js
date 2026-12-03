@@ -8,6 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { frontmatterOf, field } = require('./lib/opencode-schema');
 
 const ROOT = process.cwd();
 const COMMANDS_DIR = path.join(ROOT, '.opencode', 'commands');
@@ -83,24 +84,6 @@ function parseMarkdownTables(content) {
   return tables;
 }
 
-function parseFrontmatter(content, filePath) {
-  const match = content.match(/^---\s*\n([\s\S]+?)\n---/);
-  if (!match) {
-    throw new Error(`Missing frontmatter: ${filePath}`);
-  }
-
-  const frontmatter = match[1];
-  const readField = (field) => {
-    const fieldMatch = frontmatter.match(new RegExp(`^(?!\\s*#)\\s*${field}\\s*:\\s*(.+)$`, 'm'));
-    return fieldMatch ? fieldMatch[1].trim().replace(/^"|"$/g, '') : null;
-  };
-
-  return {
-    description: readField('description'),
-    agent: readField('agent'),
-  };
-}
-
 function loadCanonicalCommands() {
   const commandFiles = fs.readdirSync(COMMANDS_DIR)
     .filter((entry) => entry.endsWith('.md') && entry.toLowerCase() !== 'readme.md')
@@ -110,12 +93,13 @@ function loadCanonicalCommands() {
   for (const fileName of commandFiles) {
     const filePath = path.join(COMMANDS_DIR, fileName);
     const content = fs.readFileSync(filePath, 'utf8');
-    const frontmatter = parseFrontmatter(content, filePath);
+    const frontmatter = frontmatterOf(content);
+    if (frontmatter === null) throw new Error(`Missing frontmatter: ${filePath}`);
 
     const command = `/${path.basename(fileName, '.md')}`;
     commands.set(command, {
       command,
-      agent: frontmatter.agent || '',
+      agent: field(frontmatter, 'agent') || '',
       source: toPosix(path.relative(ROOT, filePath)),
     });
   }

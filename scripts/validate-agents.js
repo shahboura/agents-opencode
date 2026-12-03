@@ -25,6 +25,7 @@ function log(color, message) {
 
 const {
   KNOWN_PERMISSION_KEYS,
+  splitFrontmatter,
   frontmatterOf,
   field,
   analyzePermission,
@@ -165,7 +166,7 @@ function loadAgentRecords(agentFiles, errors) {
 }
 
 function getBody(content) {
-  return content.replace(/^---\s*\n[\s\S]+?\n---\s*\n?/, '');
+  return splitFrontmatter(content).body;
 }
 
 function validateCommands(errors, warnings, knownAgents) {
