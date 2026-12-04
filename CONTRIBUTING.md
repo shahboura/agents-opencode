@@ -133,8 +133,10 @@ Rules that are enforced at the tooling layer:
 `SKIP_GATE=1` is a **per-command** bootstrap/emergency escape hatch
 (`SKIP_GATE=1 git commit ...`). Never export it in a shell profile or CI job.
 
-The full specification — tiers, lenses, budgets, triage, and skip criteria — lives in
-[`site/src/content/docs/review-gate.md`](site/src/content/docs/review-gate.md).
+The lenses and outcomes are in
+[`site/src/content/docs/review-gate.mdx`](site/src/content/docs/review-gate.mdx); this repo's
+size bands, paths, budgets, and triage are in
+[`site/src/content/docs/contributing/gate.md`](site/src/content/docs/contributing/gate.md).
 
 ## Releasing
 

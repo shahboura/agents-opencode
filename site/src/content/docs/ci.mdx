@@ -1,0 +1,70 @@
+---
+title: CI enforcement
+description: Run the review on every pull request and make it a required check, so a failing review blocks the merge.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+`/review-gate` is an early warning; a local hook can be skipped. The merge is blocked by
+required CI checks and branch protection. The kit publishes a reusable workflow, and your
+repository keeps a short caller pinned to a release.
+
+## Set it up
+
+<Steps>
+
+1. Write the caller:
+
+   ```bash
+   npx agents-opencode --ci   # writes .github/workflows/review-gate.yml
+   ```
+
+   `--ci` never overwrites an existing file. `npx agents-opencode --update` moves the
+   pinned release only while the file is still what the installer wrote.
+2. Add an `ANTHROPIC_API_KEY` repository secret.
+3. On the default branch, require a pull request with one human approval, and require
+   these status checks: `review-gate / checks`, `review-gate / secrets`,
+   `review-gate / dependencies`, `review-gate / semgrep`, and `review-gate / ai-review`.
+4. Keep the pinned release current with a Dependabot `github-actions` entry.
+
+</Steps>
+
+## What runs
+
+| Job | Does |
+|---|---|
+| `checks` | `npm ci`, then `npm run lint` and `npm test` when present |
+| `secrets` | gitleaks over the history |
+| `dependencies` | `npm audit --audit-level=high` |
+| `semgrep` | Semgrep with `p/default` |
+| `ai-review` | the `gatekeeper` agent runs the [lens panel](/review-gate/#which-lenses-run), after the jobs above pass and never on drafts |
+
+`ai-review` installs the kit at the workflow's own release and restores the agent config
+from the base branch, so a pull request cannot change its own reviewer. A missing or
+malformed outcome fails the job.
+
+Inputs such as `run-checks: false` (for a non-npm stack), `semgrep-config`, and `model`
+go under `with:` in the caller. The full list, and a self-hosted copy that does not call
+the kit's workflow, are in
+[`templates/ci/README.md`](https://github.com/shahboura/agents-opencode/blob/main/templates/ci/README.md).
+
+## Roll it out
+
+- **Start:** `ai-review` fails only on `critical` findings; the rest is a PR comment.
+- **Tighten:** once a few weeks of comments show few false positives, set
+  `fail-on: changes-requested` so `high` findings fail too.
+- **Tune:** when a lens keeps reporting what a script could catch, add the script to a
+  deterministic job. See [Tuning the gate](/measure/).
+
+## Limits
+
+- Fork pull requests get no secrets, so `ai-review` cannot run on them. Review them by
+  hand.
+- A pull request can edit the caller. Review `.github/workflows/` changes as carefully as
+  code.
+- Text in the diff can try to talk the model into approving. `gatekeeper` cannot run
+  commands, reach the web, or write any file but `.gate/outcome.txt`, and the outcome
+  starts as a failure, but nothing checks the outcome itself. Keep the deterministic jobs
+  required and keep the human approval.
+- The `requirements` lens judges against the pull request's own `.gate/plan.md`. Review
+  the plan too.

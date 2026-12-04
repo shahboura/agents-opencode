@@ -1,223 +1,103 @@
 ---
-title: Getting Started
-description: Install and configure agents for OpenCode (npx/curl).
+title: Getting started
+description: Install the kit, review your first change, and turn on CI enforcement.
 sidebar:
   order: 2
 ---
 
-import { Tabs, TabItem } from '@astrojs/starlight/components';
-
-Get up and running with OpenCode agents in under 5 minutes.
-
-:::tip[What you get]
-- A working install in either project or global scope.
-- A first `/review-gate` run on a staged change.
-- Update, uninstall, and status commands you can rerun any time.
-:::
+import { Tabs, TabItem, Steps } from '@astrojs/starlight/components';
 
 ## Prerequisites
 
-- [OpenCode CLI](https://opencode.ai/docs/cli/) installed
-- Node.js/npm
-- Any project (existing repos work perfectly)
+- [OpenCode CLI](https://opencode.ai/docs/cli/)
+- Node.js 24 or newer
+- A git repository
 
-## Quick Setup (60 seconds)
+## Install
 
 <Tabs>
   <TabItem label="Let an agent install it">
 
-    Paste this into OpenCode (or any agent with shell access) from the project you want the
-    pack installed into:
+    Paste this into OpenCode, or any agent with shell access, from the project you want the
+    kit installed into. The agent runs the same installer you would:
 
     ```txt wrap title="Agent prompt"
-    Install the OpenCode agents pack
-    in this project with:
-    `npx agents-opencode --project .`
-    Check that Node.js/npm and the OpenCode
-    CLI are available first; stop if either
-    is missing.
-    Show me the command before running it,
-    then verify `.opencode/agents/`,
-    `.opencode/skills/`, and
-    `.opencode/commands/`. Report the counts
-    (4 agents, 10 skills, 7 commands),
-    and run `npx agents-opencode --status`.
+    Install the OpenCode agents pack in this session's project.
+
+    1. Check that Node.js and npm are on PATH, then check that the
+       OpenCode CLI is available. Stop and tell me which one is
+       missing; do not install runtimes.
+    2. Show me the exact command you are about to run, then wait for
+       my confirmation.
+    3. Run `npx agents-opencode --project .` to install into this
+       project. Do not use `--global` unless I ask for it.
+    4. List `.opencode/agents/`, `.opencode/skills/`, and
+       `.opencode/commands/`.
+    5. Run `npx agents-opencode --status` and report anything it flags.
+    6. Print the first prompt I should try, then stop.
     ```
 
-    Swap `--project .` for `--global` to install into every project instead. The full prompt,
-    the commands it runs, and the guardrails are on
-    **[Agentic installation](/agentic-installation/)**.
+    Project scope is the default because the agent's changes then show up in your diff;
+    ask for `--global` explicitly.
 
   </TabItem>
-  <TabItem label="Manual install (npx)">
+  <TabItem label="Manual install">
 
     ```bash
-    # Global install
-    npx agents-opencode --global
-
-    # Project install
-    npx agents-opencode --project .
-
-    # Update existing installation
-    npx agents-opencode --update
-
-    # Force update both global + current project scopes
-    npx agents-opencode --update --all
+    npx agents-opencode --project .   # this project
+    npx agents-opencode --global      # every project
     ```
-
-    Skills load on demand, and pack agents allow host skills by default.
 
   </TabItem>
 </Tabs>
 
-### Your First Run
+`npx agents-opencode --status` prints `installed` or `not installed` for the global and
+project scopes.
 
-1. Open OpenCode:
+## First review
 
-   ```bash
-   opencode
-   ```
+<Steps>
 
-2. Initialize context:
+1. Make a change with OpenCode's `build` agent and stage it with `git add`.
 
-   ```txt title="TUI"
-   /init
-   ```
-
-3. Make a change with the built-in `build` agent, stage it with `git add`, then run the
-   gate:
+2. Run the gate in the OpenCode TUI:
 
    ```txt title="TUI"
    /review-gate
    ```
 
    It freezes the staged diff, runs your checks, sends the diff to the `@review` lenses,
-   and reports the judge's outcome.
+   and reports the outcome. It never commits. See
+   [Review gate](/review-gate/).
 
-4. For enforcement, write the CI caller and make its jobs required checks:
+3. Make the same review a required check on pull requests:
 
    ```bash
    npx agents-opencode --ci   # writes .github/workflows/review-gate.yml
    ```
 
-   See **[Review gate](/review-gate/#ci-enforcing)**.
+   Then add the API key secret and branch protection from
+   [CI enforcement](/ci/).
+
+</Steps>
 
 ## Install reference
 
-### Via curl
+| Flag | Does |
+|---|---|
+| `--project [dir]` | Install into `<dir>/.opencode/` (default: the current directory). |
+| `--global` | Install into `$XDG_CONFIG_HOME/opencode/`, or `~/.config/opencode/`. |
+| `--update` | Update every detected install. `--all` forces both scopes. |
+| `--uninstall` | Remove the current project's install. Add `--global` or `--all` for the others. |
+| `--status` | Show which scopes are installed. |
+| `--target v1\|v2\|auto` | Write OpenCode v1 or v2 config keys. `auto` (default) detects the installed version. |
+| `--ci` | Write the CI caller workflow. It never overwrites an existing file. |
 
-#### Global Installation
+The installer copies agents, commands, skills, instructions, and a plugin into
+`.opencode/`. In `opencode.json` it writes only `$schema`, the plugin key, and permission
+defaults; other keys are never touched. Files it replaces or removes are backed up to
+`.backups/` in the install directory (see
+[Troubleshooting](/troubleshooting/#restore-from-installer-backups)).
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/shahboura/agents-opencode/main/install.js \
-  -o install.js && node install.js --global && rm install.js
-```
-
-#### Project Installation
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/shahboura/agents-opencode/main/install.js \
-  -o install.js && node install.js --project /path/to/your/project && rm install.js
-```
-
-#### Windows (PowerShell)
-
-```powershell
-curl -fsSL https://raw.githubusercontent.com/shahboura/agents-opencode/main/install.js `
-  -o install.js; node install.js --global; rm install.js
-```
-
-### Uninstall
-
-```bash
-# Current project scope (default)
-npx agents-opencode --uninstall
-
-# Global scope only
-npx agents-opencode --uninstall --global
-
-# Both global + current project scopes
-npx agents-opencode --uninstall --all
-
-# Check detected install scopes
-npx agents-opencode --status
-```
-
-- Default uninstall applies to the **current project scope**.
-- Use `--global` or `--all` to target non-project scope.
-- Removes installer-managed files using install manifest tracking.
-- Uninstalling is the revert: no pack environment variable disables installed agents
-  (`AGENT_PACK` is a box-side setting, not a pack feature).
-- Project backups: `<project>/.opencode/.backups/<timestamp>--<operation>--<scope>/`
-- Global backups: `$XDG_CONFIG_HOME/opencode/.backups/…` when `XDG_CONFIG_HOME` is an absolute
-  path, otherwise `~/.config/opencode/.backups/<timestamp>--<operation>--<scope>/`
-- Backup retention: latest 10 sessions and sessions newer than 30 days.
-- Installer only manages its target's keys in `opencode.json`: `$schema`, the plugin key
-  (`plugin` on v1 / `plugins` on v2), and permission defaults (`permission` on v1 /
-  `permissions` on v2). The two key sets are never co-written.
-- A file install adds no plugin entry; OpenCode auto-loads the bundled plugin from
-  `.opencode/plugins/`.
-- Other config keys (provider, model, instructions, share, compaction, watcher, ...) are never written or modified.
-
-To restore files, use `backup-manifest.json` from a backup session and copy the files back to their original paths.
-
-### OpenCode v1/v2 support
-
-The pack supports OpenCode **v1** and **v2** from one source. On **v2.0.30** the pack's
-agents were discovered from v1-shaped frontmatter; **2.0.32** confirmed the resolved
-permission rules; on **2.2.5** the secret-read guard blocked a `.pem` read and the
-`context` hook re-injected the pack's context block after a 578k-token compaction.
-Session-error logging, context-budget bands, shell-env version injection, and plugin-spec
-skill delivery were removed in this release rather than left unverified. The two targets
-use **disjoint config keys**, so the installer emits per-target output and never mixes key
-sets:
-
-```bash
-npx agents-opencode --global --target v1    # plugin / permission
-npx agents-opencode --global --target v2    # permissions (plugins only if a plugin entry exists)
-npx agents-opencode --global --target auto  # detect the installed OpenCode version (v2 if major >= 2, else v1)
-```
-
-- `auto` detects the installed OpenCode version (v2 when the major is >= 2, else v1)
-  and falls back to v1 when OpenCode is not detected.
-- The installer records the target so uninstall reverts the correct keys.
-- A **file install** delivers agents, markdown commands, skills, and config/permissions; the
-  bundled plugin (auto-loaded from `.opencode/plugins/`) adds the secret-read guard and a
-  two-line context block (the untrusted-memory rule, plus a state pointer when
-  `state/session-state.json` exists). The file install is the supported path.
-- **Plugin-spec installs are retired.** An existing `"plugin": ["agents-opencode"]` entry on v1
-  or `"plugins": ["agents-opencode"]` entry on v2 still resolves in 4.x, loads the guard and
-  context block, and logs a warning, but delivers no agents, commands, or skills. Run the
-  installer to migrate; it strips the entry and the copied plugin keeps the guard. Version 5.0
-  removes the package entrypoint.
-
-Full details: **[OpenCode v1/v2 Support](/opencode-v1-v2-support/)**.
-
-## What gets installed
-
-- `.opencode/` agents, markdown commands, skills, and the bundled plugin
-- `opencode.json` project config (target-specific keys)
-
-## Notes
-
-- Package/installer command: `agents-opencode`
-- OpenCode runtime command: `opencode`
-- Git is not required for `npx`/`npm` installs.
-- `AGENTS.md` is created on first run or via `/init`.
-- Language and framework rules belong in your linters and CI, not in skills.
-
-## Verify It Worked
-
-```bash
-npx agents-opencode --status
-```
-
-Prints `installed` or `not installed` for the global and project scopes.
-
-## Next Steps
-
-- **[Review gate](/review-gate/)**
-- **[Agents](/agents/)**
-- **[Customization](/customization/)**
-- **[Commands & Skills](/commands/)**
-- **[Troubleshooting](/troubleshooting/)**
+OpenCode v1 and v2 use different config keys; the installer writes one set and never
+both. See [OpenCode v1 and v2](/opencode-v1-v2-support/).

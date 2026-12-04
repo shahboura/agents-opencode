@@ -1,6 +1,6 @@
 ---
 title: OpenCode Agents
-description: "4 specialized agents and 10 on-demand skills for OpenCode: a review and gate kit for AI-written code."
+description: "A review and gate kit for OpenCode: specify the change, review it lens by lens, and block the merge in CI until it passes."
 keywords: opencode, ai agents, ai code review, review gate, quality gate, security review, github actions
 sidebar:
   label: Home
@@ -8,20 +8,19 @@ sidebar:
 template: splash
 ---
 
-import { LinkCard, Card, CardGrid, LinkButton } from '@astrojs/starlight/components';
+import { LinkCard, CardGrid, LinkButton } from '@astrojs/starlight/components';
 
 <div class="landing-hero">
   <div>
     <p class="landing-eyebrow">OpenCode review and gate kit</p>
-    <p class="landing-headline">Four agents. One command.</p>
+    <p class="landing-headline">Review AI-written code before it merges.</p>
     <p class="landing-lede">
-      4 specialist agents, 10 on-demand skills, 7 slash commands. Ship more AI-written
-      changes with less babysitting, and know each one is correct, secure, and maintainable
-      before it merges.
+      Write down what done means, review the diff lens by lens, and let CI block the merge
+      until it passes. OpenCode's own agents still write the code.
     </p>
     {/* A JSX string keeps the double hyphen: markdown text would render `--` as an en dash. */}
     <div class="install-line">{'$ npx agents-opencode --project .'}</div>
-    <p class="landing-alt">or <a href="/agentic-installation/">let an agent install it</a> — one prompt, same installer</p>
+    <p class="landing-alt">or <a href="/getting-started/">let an agent install it</a></p>
     <div class="landing-cta">
       <LinkButton href="/getting-started/">Get started</LinkButton>
       <LinkButton href="/review-gate/" variant="secondary">How the gate works</LinkButton>
@@ -45,11 +44,11 @@ import { LinkCard, Card, CardGrid, LinkButton } from '@astrojs/starlight/compone
       <div class="loop-step">
         <span>Review</span>
         <strong>/review-gate</strong>
-        <small>Lenses judge the frozen diff; a judge merges them.</small>
+        <small>Lenses read the frozen diff and report findings.</small>
       </div>
       <div class="loop-step">
         <span>Enforce</span>
-        <strong>CI template</strong>
+        <strong>CI workflow</strong>
         <small>Required checks and branch protection block the merge.</small>
       </div>
     </div>
@@ -65,7 +64,7 @@ import { LinkCard, Card, CardGrid, LinkButton } from '@astrojs/starlight/compone
     </summary>
     <div class="compat-tip">
       Runs on OpenCode v2. Agents load, permission rules resolve, the secret-read guard
-      blocks .pem reads, and the pack keeps its context after compaction. See
+      blocks .pem reads, and the plugin re-injects its state pointer after compaction. See
       <a href="/opencode-v1-v2-support/">OpenCode v1/v2 support</a>.
     </div>
   </details>
@@ -74,24 +73,13 @@ import { LinkCard, Card, CardGrid, LinkButton } from '@astrojs/starlight/compone
 ## Start here
 
 <CardGrid>
-  <LinkCard title="Getting started" href="/getting-started/" description="Install the kit and run your first review gate." />
-  <LinkCard title="Agents" href="/agents/" description="Four agents and when to use each." />
-  <LinkCard title="Skills matrix" href="/skills-matrix/" description="10 on-demand skills and when each one loads." />
-  <LinkCard title="Review gate" href="/review-gate/" description="What runs before a change merges." />
+  <LinkCard title="Getting started" href="/getting-started/" description="Install the kit and run your first review." />
+  <LinkCard title="Plans and acceptance" href="/specify/" description="Write down what done means before the code." />
+  <LinkCard title="Review gate" href="/review-gate/" description="What /review-gate checks, and how lenses are picked." />
+  <LinkCard title="CI enforcement" href="/ci/" description="Make the review a required check on every pull request." />
 </CardGrid>
 
-## Core agents
-
-<CardGrid>
-  <Card title="review">Judges a frozen diff lens by lens, then merges the reports.</Card>
-  <Card title="researcher">Grounds high-stakes decisions in primary sources.</Card>
-  <Card title="brutal-critic">Scores content drafts with line-cited fixes.</Card>
-  <Card title="gatekeeper">Runs the gate on pull requests in CI, with no shell or web access.</Card>
-</CardGrid>
-
-[View all four agents →](/agents/)
-
-## Built with this pack
+## Built with this kit
 
 <div class="powered-grid">
   <a class="powered-card" href="https://sha2lato.elkodr.com/">
@@ -110,7 +98,11 @@ import { LinkCard, Card, CardGrid, LinkButton } from '@astrojs/starlight/compone
 
 ## Why this kit
 
-- **Specify, enforce, review:** nothing else. Code is written by the host's own agents.
-- **Scripts first:** anything a linter, test, or scanner can decide never reaches a lens.
-- **Enforced in CI:** required checks and branch protection, not a local hook alone.
-- **Measured:** every lens run logs findings and cost, so the gate can be tuned.
+- **Specify, review, enforce: nothing else.** OpenCode's own agents write the code.
+- **Scripts first.** Lint, tests, and scanners run before any lens, and a lens never judges
+  what a script decides.
+- **Sized by risk.** Every change gets the `security` and `code` lenses; the others run
+  only when the change calls for them.
+- **Enforced in CI.** Required checks and branch protection, not a local hook alone.
+- **Tunable.** Each lens report counts its findings and how many a script could have
+  caught. See [Tuning the gate](/measure/).

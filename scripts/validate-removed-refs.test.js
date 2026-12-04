@@ -27,7 +27,7 @@ function main() {
       'Use /review-gate and the `security-audit` command.',
       '',
     ].join('\n'));
-    write('site/src/content/docs/deprecation-migration.md', 'The `orchestrator` agent was removed.\n');
+    write('site/src/content/docs/contributing/deprecation.md', 'The `orchestrator` agent was removed.\n');
     write('evals/reports/old.md', '@planner ran here.\n');
 
     const hits = findStaleRefs(root);
@@ -38,7 +38,7 @@ function main() {
     assert(at(4), `a removed skill path must be caught:\n${hits.join('\n')}`);
     assert(!at(5), `\`go test\` is a command, not the go skill:\n${hits.join('\n')}`);
     assert(!at(6), `live names (review-gate, security-audit) must not be caught:\n${hits.join('\n')}`);
-    assert(!hits.some((h) => h.includes('deprecation-migration') || h.includes('evals/reports')), 'history files are exempt');
+    assert(!hits.some((h) => h.includes('contributing/deprecation') || h.includes('evals/reports')), 'history files are exempt');
     console.log('✅ removed-refs validator tests passed');
   } catch (err) {
     console.error('❌ removed-refs validator tests failed');
