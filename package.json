@@ -1,6 +1,6 @@
 {
   "name": "agents-opencode",
-  "version": "4.3.5",
+  "version": "5.0.0",
   "description": "OpenCode review and gate kit: 4 agents, 10 on-demand skills, a /review-gate command, and a CI workflow template that review AI-written changes lens by lens before they merge.",
   "files": [
     "install.js",

@@ -1,5 +1,31 @@
 # Changelog
 
+## [5.0.0](https://github.com/shahboura/agents-opencode/compare/v4.3.5...v5.0.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* **gate:** gate:pass and the pre-commit hook now require the security and code lenses for every non-trivial diff.
+* the em-advisor, legal-advisor, and blogger agents and the /1-on-1-prep and /legal-review commands are removed.
+
+### Features
+
+* **ci:** lint the CI templates with actionlint and shellcheck ([#194](https://github.com/shahboura/agents-opencode/issues/194)) ([02e1e78](https://github.com/shahboura/agents-opencode/commit/02e1e7872514d72d557476ee0e20fea70619e17f)), closes [#191](https://github.com/shahboura/agents-opencode/issues/191)
+* **ci:** reusable review-gate workflow and installer --ci ([#195](https://github.com/shahboura/agents-opencode/issues/195)) ([5176098](https://github.com/shahboura/agents-opencode/commit/51760985d4d1dee2a9588a2a56a5d77a1b2edb0a))
+* **gate:** add gate:summary, agent-recorded evidence and an opt-in local hook ([#201](https://github.com/shahboura/agents-opencode/issues/201)) ([3053a13](https://github.com/shahboura/agents-opencode/commit/3053a132d02b7c26345865a55cc705508a1645de)), closes [#155](https://github.com/shahboura/agents-opencode/issues/155)
+* **gate:** tier review lenses by risk and cap delta reviews ([#196](https://github.com/shahboura/agents-opencode/issues/196)) ([862b95a](https://github.com/shahboura/agents-opencode/commit/862b95a24861fea7d731a68c40ccca23892b2c46)), closes [#191](https://github.com/shahboura/agents-opencode/issues/191)
+* **site:** keep header controls visible below 50rem ([#185](https://github.com/shahboura/agents-opencode/issues/185)) ([3064372](https://github.com/shahboura/agents-opencode/commit/306437201078982b7c2d28c954f1631795df9be1))
+* trim the pack to a review and gate kit ([#190](https://github.com/shahboura/agents-opencode/issues/190)) ([bfac783](https://github.com/shahboura/agents-opencode/commit/bfac78395d08ecbda220425c66541587eec47f12))
+
+
+### Bug Fixes
+
+* **deps:** update npm packages and close Dependabot alerts ([#192](https://github.com/shahboura/agents-opencode/issues/192)) ([58711b8](https://github.com/shahboura/agents-opencode/commit/58711b84b0c27eace867b19b2a68727763922b63))
+* **guards:** document and test shell secret-read guard residuals ([#141](https://github.com/shahboura/agents-opencode/issues/141)) ([#198](https://github.com/shahboura/agents-opencode/issues/198)) ([ec051ca](https://github.com/shahboura/agents-opencode/commit/ec051ca169d09c241b370e5c5f89f273ce504c3a))
+* **installer:** cover retired agent/command pruning on upgrade with tests ([#202](https://github.com/shahboura/agents-opencode/issues/202)) ([83d88ce](https://github.com/shahboura/agents-opencode/commit/83d88ce5fcddce7720ba71b4ae613abc586f175f))
+* **installer:** tidy install.js output and skip symlink gate test without symlinks ([#199](https://github.com/shahboura/agents-opencode/issues/199)) ([7172497](https://github.com/shahboura/agents-opencode/commit/7172497bc3d0bf9c83a7321928f10ed8df6c86da))
+* **review-gate:** record the pass only where the gate scripts exist ([#204](https://github.com/shahboura/agents-opencode/issues/204)) ([8b55875](https://github.com/shahboura/agents-opencode/commit/8b558752e599a82f3d7f00b7977ff7678fb2f85b))
+
 ## [4.3.5](https://github.com/shahboura/agents-opencode/compare/v4.3.4...v4.3.5) (2026-11-03)
 
 
