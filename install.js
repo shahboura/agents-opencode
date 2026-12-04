@@ -717,21 +717,34 @@ function installScope(options) {
     // Retired agent and command files are pruned after a backup: left in place
     // they keep running and point at skills that are gone. Anything else, and
     // any file whose backup fails, is retained so uninstall can still remove it.
+    // Entries are compared and resolved in one separator form so a manifest
+    // written on another OS still matches. Only the pack's own agents/commands
+    // directories qualify, and a path that resolves outside the root is kept.
+    const toSlash = function (p) { return String(p).replace(/\\/g, '/'); };
+    const currentManaged = new Set(managedFiles.map(toSlash));
+    const retiredPattern = scope === 'global' ? /^(agents|commands)\/[^/]+\.md$/ : /^\.opencode\/(agents|commands)\/[^/]+\.md$/;
     var prunedRetired = [];
     for (var r = 0; r < previousManagedFiles.length; r++) {
         var retainedPath = previousManagedFiles[r];
-        if (managedFiles.indexOf(retainedPath) !== -1) {
+        var retainedSlash = toSlash(retainedPath);
+        if (currentManaged.has(retainedSlash)) {
             continue;
         }
-        var retainedAbsolute = path.resolve(paths.rootDir, retainedPath);
+        var retainedAbsolute = path.resolve(paths.rootDir, ...retainedSlash.split('/'));
         if (!retainedAbsolute.startsWith(rootPrefix) || !fs.existsSync(retainedAbsolute)) {
             continue;
         }
-        if (/(^|\/)(agents|commands)\/[^/]+\.md$/.test(retainedPath.replace(/\\/g, '/'))) {
+        var insideRoot = false;
+        try {
+            insideRoot = (fs.realpathSync(path.dirname(retainedAbsolute)) + path.sep).startsWith(fs.realpathSync(paths.rootDir) + path.sep);
+        } catch {
+            // Unresolvable directory: treat as outside the root and keep the file.
+        }
+        if (insideRoot && retiredPattern.test(retainedSlash)) {
             try {
-                if (backupSession.backupFile(retainedAbsolute, retainedPath) || backupSession.has(retainedPath)) {
+                if (backupSession.backupFile(retainedAbsolute, retainedSlash) || backupSession.has(retainedSlash)) {
                     fs.unlinkSync(retainedAbsolute);
-                    prunedRetired.push(retainedPath);
+                    prunedRetired.push(retainedSlash);
                     continue;
                 }
             } catch {
@@ -741,7 +754,7 @@ function installScope(options) {
         managedFiles.push(retainedPath);
     }
     if (prunedRetired.length > 0) {
-        info(`Removed ${prunedRetired.length} retired agent/command file(s); backups are in the backup session.`);
+        info(`Removed ${prunedRetired.length} retired agent/command file(s): ${prunedRetired.map((p) => path.basename(p)).join(', ')}; backups are in the backup session.`);
     }
 
     const manifest = {

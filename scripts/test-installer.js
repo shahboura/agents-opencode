@@ -696,6 +696,62 @@ function testUpdateRetainsOrphanedManagedFiles(tmpRoot) {
   assert(!fs.existsSync(orphanAbsolute), 'uninstall must remove a retained orphan');
 }
 
+// Release blocker for 5.0.0: an upgrade from a 4.x install must drop the agents
+// and commands the pack no longer ships (they keep their shell permissions
+// otherwise), back them up, and leave user-created files alone.
+function testUpdatePrunesRetiredAgentsAndCommands(tmpRoot) {
+  const dir = path.join(tmpRoot, 'update-prunes-retired-agents');
+  createDir(dir);
+  const opencodeDir = path.join(dir, '.opencode');
+  const manifestPath = path.join(opencodeDir, '.agents-opencode-manifest.json');
+  runInstaller(['--project', '.'], { cwd: dir });
+
+  // Simulate the 4.3.5 install: retired files recorded in the manifest, as
+  // Windows (backslash) and POSIX installs wrote them.
+  const retired = [
+    ['agents', 'codebase.md'], ['agents', 'orchestrator.md'], ['agents', 'em-advisor.md'],
+    ['commands', '1-on-1-prep.md'], ['commands', 'legal-review.md'],
+  ];
+  const manifest = readJson(manifestPath);
+  retired.forEach(([kind, file], i) => {
+    fs.writeFileSync(path.join(opencodeDir, kind, file), '# old ' + file + '\n');
+    manifest.managedFiles.push(i % 2 || path.sep === '/' ? `.opencode/${kind}/${file}` : ['.opencode', kind, file].join('\\'));
+  });
+  // A shipped agent recorded in the other separator form (manifest written on another OS) must not be pruned.
+  manifest.managedFiles.push('.opencode/agents/review.md', '.opencode\\agents\\review.md');
+  writeJson(manifestPath, manifest);
+
+  // A user-created agent (not in the manifest) and an unrelated command survive.
+  fs.writeFileSync(path.join(opencodeDir, 'agents', 'mine.md'), '# mine\n');
+  fs.writeFileSync(path.join(opencodeDir, 'commands', 'my-cmd.md'), '# mine\n');
+  // A user-created file that merely shares a retired name but is not manifest-recorded.
+  fs.writeFileSync(path.join(opencodeDir, 'agents', 'docs.md'), '# my own docs agent\n');
+  // A user edit to a retired pack file is backed up before removal, never lost.
+  fs.appendFileSync(path.join(opencodeDir, 'agents', 'codebase.md'), 'USER EDIT\n');
+
+  const output = runInstaller(['--project', '.', '--update'], { cwd: dir });
+
+  retired.forEach(([kind, file]) => {
+    assert(!fs.existsSync(path.join(opencodeDir, kind, file)), `retired ${kind}/${file} must be removed on update`);
+  });
+  retired.forEach(([, file]) => assert(output.includes(file), `update must name pruned ${file}`));
+  assert(fs.existsSync(path.join(opencodeDir, 'agents', 'review.md')), 'a shipped agent must survive a differently-separated manifest entry');
+  assert(fs.existsSync(path.join(opencodeDir, 'agents', 'mine.md')), 'user-created agent must survive');
+  assert(fs.existsSync(path.join(opencodeDir, 'commands', 'my-cmd.md')), 'user-created command must survive');
+  assert(fs.existsSync(path.join(opencodeDir, 'agents', 'docs.md')), 'unmanifested file with a retired name must survive');
+
+  const sessions = listProjectBackupSessions(dir);
+  const backed = (rel) => sessions.some((s) => fs.existsSync(path.join(s, rel)));
+  retired.forEach(([kind, file]) => {
+    assert(backed(path.join('.opencode', kind, file)), `retired ${kind}/${file} must be backed up`);
+  });
+  const edited = sessions.map((s) => path.join(s, '.opencode', 'agents', 'codebase.md')).find((p) => fs.existsSync(p));
+  assert(edited && fs.readFileSync(edited, 'utf8').includes('USER EDIT'), 'the user-edited retired file must be backed up with its edit');
+
+  const updated = readJson(manifestPath);
+  assert(!updated.managedFiles.some((p) => /codebase.md$|legal-review.md$/.test(p)), 'pruned files must leave the manifest');
+}
+
 // F1 (data-loss regression): a v2 install must not remove user-owned v1-only
 // settings. `subagent_depth` / `compaction.prune` are never written by the
 // installer, and the documented happy path (customization.md) tells users to
@@ -1293,6 +1349,7 @@ function main() {
     testSameTargetUpdateStripsRetiredPluginEntry(tmpRoot);
     testUpdatePrunesInstallerManagedDevArtifacts(tmpRoot);
     testUpdateRetainsOrphanedManagedFiles(tmpRoot);
+    testUpdatePrunesRetiredAgentsAndCommands(tmpRoot);
     testV2InstallPreservesUserLegacySettings(tmpRoot);
     testGlobalBothInstallsWarning(tmpRoot);
     testGlobalSymlinkedLegacyIsNotASplit(tmpRoot);
