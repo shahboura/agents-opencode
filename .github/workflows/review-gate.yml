@@ -191,7 +191,7 @@ jobs:
           npx --yes "agents-opencode@$KIT_VERSION" --project "$GITHUB_WORKSPACE" --target v1
           test -f "$GITHUB_WORKSPACE/.opencode/agents/gatekeeper.md" \
             || { echo "::error::agents-opencode@$KIT_VERSION installed no gatekeeper agent"; exit 1; }
-      - uses: anomalyco/opencode/github@f4e363c8295fa90a03dddc451882fffe8fbce357 # v1.19.6
+      - uses: anomalyco/opencode/github@891bb1ba27226896e237752663fa4d9e5067ed1d # v2.4.5
         env:
           ANTHROPIC_API_KEY: ${{ secrets.model-api-key }}
           GITHUB_TOKEN: ${{ github.token }}
